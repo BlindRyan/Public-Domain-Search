@@ -91,6 +91,7 @@ summary{cursor:pointer;font-weight:700;min-height:2.75rem;display:flex;align-ite
 /* Status */
 .status{margin:1.25rem 0 0;padding:.75rem 1rem;border-left:.4rem solid var(--accent);background:var(--card);min-height:1rem}
 .status:empty{display:none}
+.progress{display:block;width:100%;height:1.4rem;margin-top:.5rem;accent-color:var(--accent)}
 .sources-report{margin:.5rem 0 0;padding-left:1.25rem}
 .sources-report .fail{color:var(--warn)}
 
@@ -148,6 +149,10 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
           <option value="dark">Dark</option>
           <option value="contrast">High contrast (yellow on black)</option>
         </select>
+      </div>
+      <div class="group check">
+        <input type="checkbox" id="sound" checked>
+        <label for="sound">Sounds while searching</label>
       </div>
     </div>
   </div>
@@ -244,6 +249,45 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
   coloursSel.value = store.get('colours') || '';
   applyColours(coloursSel.value);
   coloursSel.addEventListener('change', () => applyColours(coloursSel.value));
+
+  // ---------- Sounds while searching ----------
+  // A soft tick about once a second that rises in pitch as more archives finish,
+  // then a short chime when the results are ready.
+  const soundBox = document.getElementById('sound');
+  soundBox.checked = store.get('sound') !== 'off';
+  soundBox.addEventListener('change', () => store.set('sound', soundBox.checked ? 'on' : 'off'));
+  let actx = null, tickTimer = null, progressFraction = 0;
+  function audio(){
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      return actx;
+    } catch(e) { return null; }
+  }
+  function tone(freq, dur, when = 0, vol = 0.07){
+    if (!soundBox.checked) return;
+    const a = audio(); if (!a) return;
+    const t = a.currentTime + when;
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(a.destination);
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+  function startTicks(){
+    stopTicks();
+    progressFraction = 0;
+    tone(440, 0.12);
+    tickTimer = setInterval(() => tone(440 + 440 * progressFraction, 0.09), 900);
+  }
+  function stopTicks(){ if (tickTimer){ clearInterval(tickTimer); tickTimer = null; } }
+  function doneChime(found){
+    stopTicks();
+    if (found){ tone(660, 0.18); tone(990, 0.3, 0.16); }
+    else { tone(330, 0.35); }
+  }
 
   // ---------- Helpers ----------
   const statusEl = document.getElementById('status');
@@ -548,9 +592,23 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
     if (!srcs.length){ say('Choose at least one kind of media and one archive.'); return; }
     busy = true;
     document.getElementById('go').disabled = true; moreBtn.disabled = true;
-    say((more ? 'Loading more from ' : 'Searching ') + srcs.length + (srcs.length === 1 ? ' archive' : ' archives') + '…');
+    const total = srcs.length;
+    let finished = 0;
+    const verb = more ? 'Loading more' : 'Searching';
+    statusEl.innerHTML = '<p id="prog-text"></p><progress class="progress" id="prog" max="' + total + '" value="0" aria-labelledby="prog-text"></progress>';
+    const progText = document.getElementById('prog-text');
+    const prog = document.getElementById('prog');
+    const showProgress = () => {
+      const pct = Math.round(finished / total * 100);
+      progText.textContent = verb + ': ' + finished + ' of ' + total + (total === 1 ? ' archive' : ' archives') + ' done, ' + pct + '%.';
+      prog.value = finished;
+      progressFraction = finished / total;
+    };
+    showProgress();
+    startTicks();
 
-    const results = await Promise.allSettled(srcs.map(s => s.search(query, page)));
+    const results = await Promise.allSettled(srcs.map(s =>
+      s.search(query, page).finally(() => { finished++; showProgress(); })));
     const report = [], lists = [];
     results.forEach((res, i) => {
       const s = srcs[i];
@@ -573,6 +631,7 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
 
     busy = false;
     document.getElementById('go').disabled = false; moreBtn.disabled = false;
+    doneChime(all.length > before);
     render();
 
     statusEl.innerHTML = '<p>' + esc(summary(more ? all.length - before : undefined)) + '</p>'
