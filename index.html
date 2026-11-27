@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Public Domain Finder</title>
 <meta name="description" content="Search free public domain audio, books, images and video from several archives at once. Built to work well with screen readers and magnifiers.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0a4d8c">
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
@@ -657,6 +661,11 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
       catch(err){ say('Could not copy. The link is: ' + r.link); }
     }
   });
+
+  // ---------- Installable app ----------
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
 
   // ---------- Start ----------
   applySize(false);

@@ -7,6 +7,18 @@ and the NASA Image and Video Library.
 
 **Use it:** https://blindryan.github.io/Public-Domain-Search/
 
+## Install it as an app (Windows or Mac)
+
+It can be installed like a program, with its own window, Start menu or Dock icon,
+and taskbar entry. It updates itself.
+
+- **Microsoft Edge:** open the page, press Alt+F for the Settings and more menu,
+  choose **Apps**, then **Install Public Domain Finder**, and confirm with **Install**.
+- **Google Chrome:** open the page, press Alt+F for the menu, choose
+  **Cast, save and share**, then **Install page as app**, and confirm with **Install**.
+
+To uninstall, open the app, press Alt+F (or open its menu), and choose **Uninstall**.
+
 ## Built for screen readers and magnifiers
 
 - Every result is a heading (press H in JAWS or NVDA to move between results).
