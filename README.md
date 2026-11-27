@@ -7,17 +7,14 @@ and the NASA Image and Video Library.
 
 **Use it:** https://blindryan.github.io/Public-Domain-Search/
 
-## Install it as an app (Windows or Mac)
+## Install it
 
-It can be installed like a program, with its own window, Start menu or Dock icon,
-and taskbar entry. It updates itself.
+- **Windows program:** [installer](https://github.com/BlindRyan/Public-Domain-Search/releases/latest/download/Public-Domain-Finder-Setup.exe)
+  or [portable version](https://github.com/BlindRyan/Public-Domain-Search/releases/latest/download/Public-Domain-Finder-Portable.exe)
+- **Windows, Mac, Linux, Chromebook:** install it from Edge, Chrome or Safari as an app
+- **iPhone, iPad, Android:** add it to your home screen
 
-- **Microsoft Edge:** open the page, press Alt+F for the Settings and more menu,
-  choose **Apps**, then **Install Public Domain Finder**, and confirm with **Install**.
-- **Google Chrome:** open the page, press Alt+F for the menu, choose
-  **Cast, save and share**, then **Install page as app**, and confirm with **Install**.
-
-To uninstall, open the app, press Alt+F (or open its menu), and choose **Uninstall**.
+Step-by-step instructions for each: [INSTALL.md](INSTALL.md)
 
 ## Built for screen readers and magnifiers
 
@@ -35,6 +32,10 @@ United States; rules differ between countries, so check before publishing or sel
 
 ## How it works
 
-It's a single `index.html` page. Searches go directly from the visitor's browser to each
+The website is a single `index.html` page. The Windows program (in `desktop/`) shows the
+same page in its own window using Electron; GitHub Actions builds it, and pushing a version
+tag such as `v1.0.1` publishes a new release.
+
+Searches go directly from the visitor's browser to each
 archive's public search service; nothing is stored except the visitor's own display settings.
 You can share a search by its address, for example `?q=jazz`.

@@ -1,0 +1,52 @@
+{
+  "name": "public-domain-finder",
+  "productName": "Public Domain Finder",
+  "version": "1.0.0",
+  "description": "Search free public domain audio, books, images and video from several archives at once. Built for screen readers and magnifiers.",
+  "author": "BlindRyan",
+  "license": "MIT",
+  "homepage": "https://github.com/BlindRyan/Public-Domain-Search",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --publish never"
+  },
+  "build": {
+    "appId": "io.github.blindryan.publicdomainfinder",
+    "productName": "Public Domain Finder",
+    "copyright": "Public Domain Finder by BlindRyan",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "app/**/*"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Public Domain Finder",
+      "runAfterFinish": true,
+      "artifactName": "Public-Domain-Finder-Setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "Public-Domain-Finder-Portable.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  }
+}
