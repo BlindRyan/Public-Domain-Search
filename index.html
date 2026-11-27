@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Public Domain Finder</title>
+<meta name="description" content="Search free public domain audio, books, images and video from several archives at once. Built to work well with screen readers and magnifiers.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+/*
+  VOICE: plain, calm, helpful; a public library's reference desk.
+  IDEA: a library catalogue card: each result is a card with clear labelled fields.
+  PICTURE: the working search and its results are the picture; no decoration.
+  COLOUR and TYPE: white or near-black ground, one strong blue accent, Atkinson Hyperlegible
+        (designed for low vision readers); a black and yellow high contrast option.
+  LAYOUT: one column that reflows at any zoom; nothing hidden behind hover.
+*/
+:root{
+  --bg:#ffffff; --ink:#111418; --muted:#3d4550; --line:#5c6672; --card:#f4f6f8;
+  --accent:#0a4d8c; --accent-ink:#ffffff; --focus:#c2410c; --ok:#0b6b2f; --warn:#8a2b00;
+  --scale:1;
+  color-scheme:light;
+}
+:root[data-colours=dark]{
+  --bg:#121417; --ink:#f1f3f5; --muted:#c9d0d8; --line:#8b96a3; --card:#1d2126;
+  --accent:#8cc4ff; --accent-ink:#0b1117; --focus:#ffb066; --ok:#7ee2a0; --warn:#ffb38a;
+  color-scheme:dark;
+}
+:root[data-colours=contrast]{
+  --bg:#000000; --ink:#ffff00; --muted:#ffff00; --line:#ffff00; --card:#000000;
+  --accent:#ffff00; --accent-ink:#000000; --focus:#00ffff; --ok:#ffff00; --warn:#ffff00;
+  color-scheme:dark;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-colours]){
+    --bg:#121417; --ink:#f1f3f5; --muted:#c9d0d8; --line:#8b96a3; --card:#1d2126;
+    --accent:#8cc4ff; --accent-ink:#0b1117; --focus:#ffb066; --ok:#7ee2a0; --warn:#ffb38a;
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box;min-width:0}
+html{font-size:calc(100% * var(--scale));scroll-padding-top:1rem}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Atkinson Hyperlegible",Verdana,Arial,sans-serif;font-size:1.125rem;line-height:1.6;overflow-x:clip}
+a{color:var(--accent);text-underline-offset:.18em;text-decoration-thickness:.08em}
+a:hover{text-decoration-thickness:.16em}
+:focus-visible{outline:.25rem solid var(--focus);outline-offset:.2rem;border-radius:.2rem}
+.skip{position:absolute;left:-9999px;top:0;background:var(--accent);color:var(--accent-ink);padding:.75rem 1rem;font-weight:700;z-index:10}
+.skip:focus{left:1rem;top:1rem}
+.wrap{max-width:62rem;margin:0 auto;padding:0 max(4vw,1rem)}
+header{border-bottom:.2rem solid var(--ink);padding:1.5rem 0 1.25rem}
+h1{font-size:2.4rem;line-height:1.1;margin:0 0 .5rem;text-wrap:balance}
+h2{font-size:1.6rem;line-height:1.2;margin:2rem 0 .75rem}
+h3{font-size:1.3rem;line-height:1.3;margin:0 0 .5rem}
+p{margin:.5rem 0;max-width:44rem}
+.intro{color:var(--muted)}
+
+/* Display settings */
+.display{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;align-items:center;margin-top:1rem}
+.display .group{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+
+/* Controls */
+button,select,input[type=search]{font:inherit;font-size:1.125rem;color:var(--ink);background:var(--bg);
+  border:.15rem solid var(--line);border-radius:.4rem;min-height:2.9rem}
+button{padding:.45rem 1rem;cursor:pointer;font-weight:700}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:disabled{opacity:.6;cursor:not-allowed}
+select{padding:.35rem .6rem;max-width:100%}
+input[type=search]{width:100%;padding:.5rem .75rem}
+input[type=checkbox]{width:1.4rem;height:1.4rem;accent-color:var(--accent);flex:none;margin:0}
+.check{display:flex;gap:.6rem;align-items:center;min-height:2.75rem}
+label{font-weight:700}
+.check label{font-weight:400}
+fieldset{border:.15rem solid var(--line);border-radius:.5rem;padding:.5rem 1rem 1rem;margin:1rem 0 0}
+legend{font-weight:700;padding:0 .4rem}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(15rem,100%),1fr));gap:0 1rem}
+label,button,legend,summary,h1,h2,h3{overflow-wrap:anywhere}
+.searchrow{display:flex;flex-wrap:wrap;gap:.75rem;align-items:end;margin-top:1.25rem}
+.searchrow .field{flex:1 1 20rem}
+.searchrow .field label{display:block;margin-bottom:.3rem}
+details{margin-top:1rem}
+summary{cursor:pointer;font-weight:700;min-height:2.75rem;display:flex;align-items:center}
+
+/* Status */
+.status{margin:1.25rem 0 0;padding:.75rem 1rem;border-left:.4rem solid var(--accent);background:var(--card);min-height:1rem}
+.status:empty{display:none}
+.sources-report{margin:.5rem 0 0;padding-left:1.25rem}
+.sources-report .fail{color:var(--warn)}
+
+/* Results */
+.tools{display:flex;flex-wrap:wrap;gap:.75rem 1.5rem;align-items:end;margin:.5rem 0 1rem}
+.tools .filters{display:flex;flex-wrap:wrap;gap:.5rem}
+.results{list-style:none;margin:0;padding:0;display:grid;gap:1rem}
+.card{background:var(--card);border:.15rem solid var(--line);border-radius:.6rem;padding:1rem 1.1rem;
+  display:grid;grid-template-columns:minmax(0,1fr);gap:.75rem}
+.card.has-thumb{grid-template-columns:9rem minmax(0,1fr)}
+.thumb{width:9rem;height:auto;max-height:12rem;object-fit:contain;background:var(--bg);border-radius:.3rem}
+.facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.1rem .9rem;margin:.25rem 0}
+.facts dt{font-weight:700}
+.facts dd{margin:0;overflow-wrap:anywhere}
+.desc{color:var(--muted)}
+.actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem}
+.player{width:100%;margin-top:.5rem}
+video.player{max-height:24rem;background:#000}
+.more{margin:1.5rem 0}
+footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem;color:var(--muted)}
+.visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* Reflow for small screens and high zoom: everything in one column */
+@media (max-width:40rem){
+  h1{font-size:2rem}
+  .card.has-thumb{grid-template-columns:minmax(0,1fr)}
+  .thumb{width:100%;max-width:18rem}
+  .facts{grid-template-columns:minmax(0,1fr)}
+  .facts dd{margin-bottom:.35rem}
+}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+@media (forced-colors:active){button[aria-pressed=true]{outline:.2rem solid CanvasText}}
+</style>
+</head>
+<body>
+<a class="skip" href="#results-heading">Skip to results</a>
+
+<header>
+  <div class="wrap">
+    <h1>Public Domain Finder</h1>
+    <p class="intro">Search free, public domain audio, books, images and video from several archives at once.</p>
+
+    <div class="display" role="group" aria-label="Display settings">
+      <div class="group">
+        <span id="size-label">Text size:</span>
+        <button type="button" id="smaller" aria-describedby="size-label size-now">Smaller</button>
+        <button type="button" id="larger" aria-describedby="size-label size-now">Larger</button>
+        <span id="size-now">100%</span>
+      </div>
+      <div class="group">
+        <label for="colours">Colours:</label>
+        <select id="colours">
+          <option value="">Match my computer</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+          <option value="contrast">High contrast (yellow on black)</option>
+        </select>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <form id="search-form" role="search" aria-label="Public domain media">
+    <div class="searchrow">
+      <div class="field">
+        <label for="q">Search for</label>
+        <input type="search" id="q" name="q" autocomplete="off" required
+               aria-describedby="q-hint">
+      </div>
+      <button type="submit" class="primary" id="go">Search</button>
+    </div>
+    <p id="q-hint" class="intro">For example: jazz, Mark Twain, moon landing, birds, old radio.</p>
+
+    <fieldset>
+      <legend>Kinds of media</legend>
+      <div class="checks" id="kinds"></div>
+    </fieldset>
+
+    <details>
+      <summary>Archives to search</summary>
+      <fieldset>
+        <legend>Archives</legend>
+        <div class="checks" id="sources"></div>
+      </fieldset>
+    </details>
+  </form>
+
+  <div id="status" class="status" role="status" aria-live="polite"></div>
+
+  <section aria-labelledby="results-heading">
+    <h2 id="results-heading" tabindex="-1">Results</h2>
+
+    <div class="tools" id="tools" hidden>
+      <div>
+        <span id="show-label"><strong>Show:</strong></span>
+        <div class="filters" role="group" aria-labelledby="show-label" id="filters"></div>
+      </div>
+      <div>
+        <label for="sort">Sort by</label><br>
+        <select id="sort">
+          <option value="mixed">Best match, archives mixed</option>
+          <option value="title">Title, A to Z</option>
+          <option value="old">Oldest first</option>
+          <option value="new">Newest first</option>
+        </select>
+      </div>
+    </div>
+
+    <p id="empty" class="intro">Type something to search for and press Enter.</p>
+    <ol class="results" id="results"></ol>
+    <div class="more"><button type="button" id="more" hidden>Load more results</button></div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><strong>About public domain status.</strong> Each result shows what its archive says about its rights. Most of these works are in the public domain in the United States. Copyright rules differ between countries, so if you plan to publish or sell something, check its status where you live, and follow the link to read the archive's own notes.</p>
+    <p>Searches go straight from your browser to the archives. This page keeps nothing except your display settings, which stay on your own computer.</p>
+  </div>
+</footer>
+
+<script>
+{
+  // ---------- Settings: text size and colours (kept on this computer only) ----------
+  const root = document.documentElement;
+  const store = {
+    get(k){ try { return localStorage.getItem('pdf-' + k); } catch(e) { return null; } },
+    set(k, v){ try { localStorage.setItem('pdf-' + k, v); } catch(e) {} }
+  };
+  const SIZES = [1, 1.25, 1.5, 1.75, 2, 2.5];
+  let sizeIdx = Math.max(0, SIZES.indexOf(Number(store.get('size')) || 1));
+  const sizeNow = document.getElementById('size-now');
+  function applySize(announce){
+    root.style.setProperty('--scale', SIZES[sizeIdx]);
+    sizeNow.textContent = Math.round(SIZES[sizeIdx] * 100) + '%';
+    document.getElementById('smaller').disabled = sizeIdx === 0;
+    document.getElementById('larger').disabled = sizeIdx === SIZES.length - 1;
+    store.set('size', SIZES[sizeIdx]);
+    if (announce) say('Text size ' + sizeNow.textContent);
+  }
+  document.getElementById('smaller').addEventListener('click', () => { if (sizeIdx > 0) { sizeIdx--; applySize(true); } });
+  document.getElementById('larger').addEventListener('click', () => { if (sizeIdx < SIZES.length - 1) { sizeIdx++; applySize(true); } });
+
+  const coloursSel = document.getElementById('colours');
+  function applyColours(v){
+    if (v) root.dataset.colours = v; else delete root.dataset.colours;
+    store.set('colours', v);
+  }
+  coloursSel.value = store.get('colours') || '';
+  applyColours(coloursSel.value);
+  coloursSel.addEventListener('change', () => applyColours(coloursSel.value));
+
+  // ---------- Helpers ----------
+  const statusEl = document.getElementById('status');
+  function say(text){ statusEl.textContent = text; }
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const plain = html => { const d = new DOMParser().parseFromString(String(html || ''), 'text/html'); return (d.body.textContent || '').replace(/\s+/g, ' ').trim(); };
+  const clip = (s, n) => s.length > n ? s.slice(0, n).replace(/\s+\S*$/, '') + '…' : s;
+  const yearOf = s => { const m = String(s || '').match(/\b(1[0-9]{3}|20[0-9]{2})\b/); return m ? Number(m[1]) : null; };
+  const first = v => Array.isArray(v) ? v[0] : v;
+
+  async function getJSON(url, ms = 15000){
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), ms);
+    try {
+      const r = await fetch(url, { signal: ctl.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    } finally { clearTimeout(t); }
+  }
+
+  // ---------- Kinds of media ----------
+  const KINDS = [
+    { id: 'audio',  label: 'Audio and music' },
+    { id: 'books',  label: 'Books and texts' },
+    { id: 'images', label: 'Images' },
+    { id: 'video',  label: 'Video and film' },
+  ];
+  const KIND_NAME = { audio: 'Audio', books: 'Book or text', images: 'Image', video: 'Video' };
+
+  // ---------- Archives ----------
+  // Each search(q, page) returns { items, more } where items are normalised results.
+  const SOURCES = [
+    {
+      id: 'ia', name: 'Internet Archive', kinds: ['audio','books','video','images'],
+      async search(q, page){
+        const clean = q.replace(/[^\p{L}\p{N}\s'-]/gu, ' ').trim();
+        const query = '(' + clean + ') AND (licenseurl:*publicdomain* OR collection:(librivoxaudio OR prelinger OR gutenberg))'
+                    + ' AND mediatype:(audio OR etree OR movies OR texts OR image)';
+        const url = 'https://archive.org/advancedsearch.php?q=' + encodeURIComponent(query)
+          + ['identifier','title','mediatype','creator','date','year','description','licenseurl','collection']
+              .map(f => '&fl[]=' + f).join('')
+          + '&rows=25&page=' + page + '&output=json';
+        const data = await getJSON(url);
+        const docs = data.response?.docs || [];
+        const kindOf = { audio:'audio', etree:'audio', movies:'video', texts:'books', image:'images' };
+        const items = docs.map(d => {
+          const cols = [].concat(d.collection || []);
+          const rights = d.licenseurl
+            ? (/zero/.test(d.licenseurl) ? 'CC0 public domain dedication' : 'Public domain')
+            : cols.includes('librivoxaudio') ? 'Public domain (LibriVox recording)'
+            : cols.includes('gutenberg') ? 'Public domain (Project Gutenberg text)'
+            : 'Public domain (Prelinger Archives)';
+          const kind = kindOf[d.mediatype] || 'books';
+          return {
+            kind, title: first(d.title) || d.identifier, creator: [].concat(d.creator || []).join(', '),
+            date: first(d.date) ? String(first(d.date)).slice(0, 10) : (d.year || ''),
+            year: Number(d.year) || yearOf(first(d.date)),
+            desc: plain(first(d.description)), rights,
+            link: 'https://archive.org/details/' + encodeURIComponent(d.identifier),
+            thumb: 'https://archive.org/services/img/' + encodeURIComponent(d.identifier), thumbAlt: '',
+            play: (kind === 'audio' || kind === 'video') ? { iaId: d.identifier, kind } : null,
+          };
+        });
+        return { items, more: page * 25 < (data.response?.numFound || 0) };
+      }
+    },
+    {
+      id: 'gutenberg', name: 'Project Gutenberg', kinds: ['books'],
+      async search(q, page){
+        const data = await getJSON('https://gutendex.com/books/?copyright=false&search=' + encodeURIComponent(q) + '&page=' + page);
+        const items = (data.results || []).map(b => ({
+          kind: 'books', title: b.title,
+          creator: (b.authors || []).map(a => a.name + (a.birth_year || a.death_year ? ' (' + (a.birth_year ?? '') + '–' + (a.death_year ?? '') + ')' : '')).join('; '),
+          date: '', year: null,
+          desc: [(b.subjects || []).slice(0, 4).join('; '), b.languages?.length ? 'Language: ' + b.languages.join(', ') : ''].filter(Boolean).join('. '),
+          rights: 'Public domain in the USA (Project Gutenberg)',
+          link: 'https://www.gutenberg.org/ebooks/' + b.id,
+          thumb: b.formats?.['image/jpeg'] || '', thumbAlt: '',
+          read: b.formats?.['text/html'] || b.formats?.['text/plain; charset=utf-8'] || b.formats?.['text/plain; charset=us-ascii'] || '',
+        }));
+        return { items, more: !!data.next };
+      }
+    },
+    {
+      id: 'commons', name: 'Wikimedia Commons', kinds: ['images','audio','video'],
+      async search(q, page){
+        const per = 30;
+        const url = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*'
+          + '&generator=search&gsrnamespace=6&gsrlimit=' + per + '&gsroffset=' + ((page - 1) * per)
+          + '&gsrsearch=' + encodeURIComponent(q)
+          + '&prop=imageinfo&iiprop=url|extmetadata|mediatype|mime&iiurlwidth=400'
+          + '&iiextmetadatafilter=LicenseShortName|License|ImageDescription|Artist|DateTimeOriginal|ObjectName';
+        const data = await getJSON(url);
+        const pages = Object.values(data.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
+        const items = [];
+        for (const p of pages){
+          const ii = p.imageinfo?.[0]; if (!ii) continue;
+          const m = ii.extmetadata || {};
+          const lic = (m.License?.value || '').toLowerCase();
+          const short = m.LicenseShortName?.value || '';
+          if (!(lic === 'pd' || lic.startsWith('cc0') || /public domain|^cc0/i.test(short))) continue; // public domain only
+          const mt = ii.mediatype;
+          const kind = mt === 'AUDIO' ? 'audio' : mt === 'VIDEO' ? 'video' : (mt === 'BITMAP' || mt === 'DRAWING') ? 'images' : null;
+          if (!kind) continue;
+          const title = plain(m.ObjectName?.value) || p.title.replace(/^File:/, '').replace(/\.[a-z0-9]+$/i, '');
+          items.push({
+            kind, title, creator: clip(plain(m.Artist?.value), 120),
+            date: plain(m.DateTimeOriginal?.value).slice(0, 30), year: yearOf(plain(m.DateTimeOriginal?.value)),
+            desc: plain(m.ImageDescription?.value), rights: short || 'Public domain',
+            link: ii.descriptionurl, thumb: kind === 'images' ? ii.thumburl : '', thumbAlt: '',
+            play: (kind === 'audio' || kind === 'video') ? { url: ii.url, kind } : null,
+          });
+        }
+        return { items, more: !!data.continue };
+      }
+    },
+    {
+      id: 'openverse', name: 'Openverse', kinds: ['images','audio'],
+      async search(q, page){
+        const get = type => getJSON('https://api.openverse.org/v1/' + type + '/?license=pdm,cc0&page_size=20&page=' + page + '&q=' + encodeURIComponent(q));
+        const [img, aud] = await Promise.allSettled([get('images'), get('audio')]);
+        if (img.status === 'rejected' && aud.status === 'rejected') throw img.reason;
+        const conv = (r, kind) => ({
+          kind, title: r.title || 'Untitled', creator: r.creator || '', date: '', year: null,
+          desc: (r.tags || []).slice(0, 6).map(t => t.name).join(', '),
+          rights: (r.license === 'cc0' ? 'CC0 public domain dedication' : 'Public Domain Mark') + (r.source ? ' (from ' + r.source + ')' : ''),
+          link: r.foreign_landing_url || r.url, thumb: kind === 'images' ? (r.thumbnail || r.url) : '', thumbAlt: '',
+          play: kind === 'audio' && r.url ? { url: r.url, kind: 'audio' } : null,
+        });
+        const items = [
+          ...(img.value?.results || []).map(r => conv(r, 'images')),
+          ...(aud.value?.results || []).map(r => conv(r, 'audio')),
+        ];
+        const more = (img.value && page < (img.value.page_count || 0)) || (aud.value && page < (aud.value.page_count || 0));
+        return { items, more: !!more };
+      }
+    },
+    {
+      id: 'artic', name: 'Art Institute of Chicago', kinds: ['images'],
+      async search(q, page){
+        const url = 'https://api.artic.edu/api/v1/artworks/search?q=' + encodeURIComponent(q)
+          + '&query[term][is_public_domain]=true&limit=20&page=' + page
+          + '&fields=id,title,artist_display,date_display,date_end,image_id,thumbnail,medium_display';
+        const data = await getJSON(url);
+        const iiif = data.config?.iiif_url || 'https://www.artic.edu/iiif/2';
+        const items = (data.data || []).map(a => ({
+          kind: 'images', title: a.title || 'Untitled', creator: a.artist_display || '',
+          date: a.date_display || '', year: a.date_end || yearOf(a.date_display),
+          desc: a.medium_display || '', rights: 'Public domain (museum open access)',
+          link: 'https://www.artic.edu/artworks/' + a.id,
+          thumb: a.image_id ? iiif + '/' + a.image_id + '/full/400,/0/default.jpg' : '',
+          thumbAlt: a.thumbnail?.alt_text || '',
+        }));
+        return { items, more: page < (data.pagination?.total_pages || 0) };
+      }
+    },
+    {
+      id: 'met', name: 'The Metropolitan Museum of Art', kinds: ['images'],
+      ids: null, idsFor: '',
+      async search(q, page){
+        if (this.idsFor !== q){
+          const s = await getJSON('https://collectionapi.metmuseum.org/public/collection/v1/search?hasImages=true&q=' + encodeURIComponent(q));
+          this.ids = s.objectIDs || []; this.idsFor = q;
+        }
+        const per = 12, slice = this.ids.slice((page - 1) * per, page * per);
+        const objs = await Promise.allSettled(slice.map(id => getJSON('https://collectionapi.metmuseum.org/public/collection/v1/objects/' + id)));
+        const items = objs.filter(o => o.status === 'fulfilled' && o.value.isPublicDomain).map(o => {
+          const m = o.value;
+          return {
+            kind: 'images', title: m.title || 'Untitled', creator: m.artistDisplayName || m.culture || '',
+            date: m.objectDate || '', year: m.objectEndDate || yearOf(m.objectDate),
+            desc: [m.medium, m.department].filter(Boolean).join('. '), rights: 'Public domain (museum open access)',
+            link: m.objectURL, thumb: m.primaryImageSmall || '', thumbAlt: '',
+          };
+        });
+        return { items, more: page * per < this.ids.length };
+      }
+    },
+    {
+      id: 'nasa', name: 'NASA Image and Video Library', kinds: ['images','video','audio'],
+      async search(q, page){
+        const data = await getJSON('https://images-api.nasa.gov/search?media_type=image,video,audio&page_size=20&page=' + page + '&q=' + encodeURIComponent(q));
+        const col = data.collection || {};
+        const items = (col.items || []).map(it => {
+          const d = it.data?.[0] || {};
+          const kind = d.media_type === 'video' ? 'video' : d.media_type === 'audio' ? 'audio' : 'images';
+          return {
+            kind, title: d.title || d.nasa_id, creator: [d.center, d.photographer].filter(Boolean).join(', '),
+            date: (d.date_created || '').slice(0, 10), year: yearOf(d.date_created),
+            desc: plain(d.description), rights: 'NASA media: generally not copyrighted in the USA',
+            link: 'https://images.nasa.gov/details/' + encodeURIComponent(d.nasa_id),
+            thumb: it.links?.find(l => l.render === 'image' || /thumb|small/.test(l.href || ''))?.href || '',
+            thumbAlt: '',
+            play: (kind === 'audio' || kind === 'video') ? { nasaId: d.nasa_id, kind } : null,
+          };
+        });
+        return { items, more: !!(col.links || []).find(l => l.rel === 'next') };
+      }
+    },
+  ];
+
+  // ---------- Build the checkboxes ----------
+  const kindsBox = document.getElementById('kinds');
+  kindsBox.innerHTML = KINDS.map(k =>
+    '<div class="check"><input type="checkbox" id="kind-' + k.id + '" value="' + k.id + '" checked>'
+    + '<label for="kind-' + k.id + '">' + esc(k.label) + '</label></div>').join('');
+  const sourcesBox = document.getElementById('sources');
+  sourcesBox.innerHTML = SOURCES.map(s =>
+    '<div class="check"><input type="checkbox" id="src-' + s.id + '" value="' + s.id + '" checked>'
+    + '<label for="src-' + s.id + '">' + esc(s.name) + '</label></div>').join('');
+
+  const chosenKinds = () => KINDS.map(k => k.id).filter(id => document.getElementById('kind-' + id).checked);
+  const chosenSources = () => SOURCES.filter(s => document.getElementById('src-' + s.id).checked);
+
+  // ---------- State ----------
+  let query = '', page = 1, all = [], moreBySource = {}, showKind = 'all', busy = false;
+
+  const resultsEl = document.getElementById('results');
+  const toolsEl = document.getElementById('tools');
+  const emptyEl = document.getElementById('empty');
+  const moreBtn = document.getElementById('more');
+  const heading = document.getElementById('results-heading');
+  const sortSel = document.getElementById('sort');
+  const filtersEl = document.getElementById('filters');
+
+  // Mix results from the archives so one archive doesn't fill the whole first screen
+  function interleave(lists){
+    const out = []; let i = 0, added = true;
+    while (added){ added = false; for (const l of lists){ if (i < l.length){ out.push(l[i]); added = true; } } i++; }
+    return out;
+  }
+
+  function visibleItems(){
+    const kinds = chosenKinds();
+    let list = all.filter(r => kinds.includes(r.kind) && (showKind === 'all' || r.kind === showKind));
+    const s = sortSel.value;
+    if (s === 'title') list = [...list].sort((a, b) => a.title.localeCompare(b.title));
+    if (s === 'old') list = [...list].sort((a, b) => (a.year ?? 9999) - (b.year ?? 9999));
+    if (s === 'new') list = [...list].sort((a, b) => (b.year ?? -1) - (a.year ?? -1));
+    return list;
+  }
+
+  function renderFilters(){
+    const kinds = chosenKinds();
+    const counts = { all: all.filter(r => kinds.includes(r.kind)).length };
+    for (const k of KINDS) counts[k.id] = all.filter(r => r.kind === k.id).length;
+    const btns = [{ id: 'all', label: 'All' }, ...KINDS.filter(k => kinds.includes(k.id))];
+    filtersEl.innerHTML = btns.map(b =>
+      '<button type="button" data-kind="' + b.id + '" aria-pressed="' + (showKind === b.id) + '">'
+      + esc(b.label) + ' (' + counts[b.id] + ')</button>').join('');
+  }
+
+  function card(r, n){
+    const facts = [
+      ['Type', KIND_NAME[r.kind]],
+      ['By', r.creator],
+      ['Date', r.date],
+      ['Archive', r.source],
+      ['Rights', r.rights],
+    ].filter(f => f[1]);
+    const alt = r.thumbAlt || ('Preview of ' + r.title);
+    const thumb = r.thumb ? '<img class="thumb" loading="lazy" src="' + esc(r.thumb) + '" alt="' + esc(alt) + '" onerror="this.remove();this.closest(\'.card\')?.classList.remove(\'has-thumb\')">' : '';
+    const actions = [];
+    if (r.play) actions.push('<button type="button" data-play="' + n + '">' + (r.play.kind === 'video' ? 'Play video' : 'Play audio') + '<span class="visually-hidden">: ' + esc(r.title) + '</span></button>');
+    if (r.read) actions.push('<a href="' + esc(r.read) + '">Read the book<span class="visually-hidden">: ' + esc(r.title) + '</span></a>');
+    actions.push('<button type="button" data-copy="' + n + '">Copy link<span class="visually-hidden">: ' + esc(r.title) + '</span></button>');
+    return '<li><article class="card' + (thumb ? ' has-thumb' : '') + '" aria-labelledby="r' + n + '">'
+      + thumb
+      + '<div><h3 id="r' + n + '"><a href="' + esc(r.link) + '">' + esc(r.title) + '</a></h3>'
+      + '<dl class="facts">' + facts.map(f => '<dt>' + esc(f[0]) + '</dt><dd>' + esc(f[1]) + '</dd>').join('') + '</dl>'
+      + (r.desc ? '<p class="desc">' + esc(clip(r.desc, 320)) + '</p>' : '')
+      + '<div class="actions">' + actions.join('') + '</div><div class="player-slot"></div></div>'
+      + '</article></li>';
+  }
+
+  let shown = [];
+  function render(){
+    shown = visibleItems();
+    renderFilters();
+    toolsEl.hidden = all.length === 0;
+    heading.textContent = query ? 'Results for “' + query + '” (' + shown.length + ')' : 'Results';
+    resultsEl.innerHTML = shown.map((r, i) => card(r, i)).join('');
+    emptyEl.hidden = shown.length > 0;
+    if (!shown.length && query) emptyEl.textContent = all.length ? 'Nothing matches the kinds of media you chose. Try showing All.' : 'No public domain results found. Try a different or shorter search.';
+    moreBtn.hidden = !Object.values(moreBySource).some(Boolean);
+  }
+
+  function summary(newCount){
+    const kinds = chosenKinds();
+    const parts = KINDS.filter(k => kinds.includes(k.id))
+      .map(k => [all.filter(r => r.kind === k.id).length, k.label.toLowerCase()])
+      .filter(p => p[0] > 0).map(p => p[0] + ' ' + p[1]);
+    const total = all.filter(r => kinds.includes(r.kind)).length;
+    return (newCount !== undefined ? (newCount ? 'Added ' + newCount + ' more. ' : 'No more new results. ') : '')
+      + 'Found ' + total + (total === 1 ? ' result' : ' results')
+      + (parts.length ? ': ' + parts.join(', ') : '') + '.';
+  }
+
+  async function runSearch(more){
+    if (busy) return;
+    const srcs = chosenSources().filter(s => s.kinds.some(k => chosenKinds().includes(k)) && (!more || moreBySource[s.id]));
+    if (!srcs.length){ say('Choose at least one kind of media and one archive.'); return; }
+    busy = true;
+    document.getElementById('go').disabled = true; moreBtn.disabled = true;
+    say((more ? 'Loading more from ' : 'Searching ') + srcs.length + (srcs.length === 1 ? ' archive' : ' archives') + '…');
+
+    const results = await Promise.allSettled(srcs.map(s => s.search(query, page)));
+    const report = [], lists = [];
+    results.forEach((res, i) => {
+      const s = srcs[i];
+      if (res.status === 'fulfilled'){
+        const items = res.value.items.map(it => ({ ...it, source: s.name }));
+        moreBySource[s.id] = res.value.more;
+        lists.push(items);
+        report.push('<li>' + esc(s.name) + ': ' + items.length + (items.length === 1 ? ' result' : ' results') + '</li>');
+      } else {
+        moreBySource[s.id] = false;
+        report.push('<li class="fail">' + esc(s.name) + ': could not be reached right now</li>');
+      }
+    });
+
+    const before = all.length;
+    const added = interleave(lists);
+    // skip duplicates (same link)
+    const seen = new Set(all.map(r => r.link));
+    for (const r of added) if (r.link && !seen.has(r.link)){ seen.add(r.link); all.push(r); }
+
+    busy = false;
+    document.getElementById('go').disabled = false; moreBtn.disabled = false;
+    render();
+
+    statusEl.innerHTML = '<p>' + esc(summary(more ? all.length - before : undefined)) + '</p>'
+      + '<details><summary>Results from each archive</summary><ul class="sources-report">' + report.join('') + '</ul></details>';
+
+    if (more){
+      // move to the first new result that is shown
+      const firstNew = shown.findIndex(r => all.indexOf(r) >= before);
+      const link = firstNew >= 0 && document.querySelector('#r' + firstNew + ' a');
+      if (link) link.focus();
+      else if (!moreBtn.hidden) moreBtn.focus();
+      else heading.focus();
+    } else {
+      heading.focus();
+    }
+  }
+
+  document.getElementById('search-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const q = document.getElementById('q').value.trim();
+    if (!q) return;
+    query = q; page = 1; all = []; moreBySource = {}; showKind = 'all';
+    for (const s of SOURCES) if (s.idsFor) { s.ids = null; s.idsFor = ''; }
+    try { history.replaceState(null, '', '?q=' + encodeURIComponent(q)); } catch(e) {}
+    runSearch(false);
+  });
+
+  moreBtn.addEventListener('click', () => { page++; runSearch(true); });
+  sortSel.addEventListener('change', () => { render(); say('Sorted: ' + sortSel.options[sortSel.selectedIndex].text + '.'); });
+  kindsBox.addEventListener('change', () => { if (all.length){ if (!chosenKinds().includes(showKind)) showKind = 'all'; render(); say(summary()); } });
+
+  filtersEl.addEventListener('click', e => {
+    const b = e.target.closest('button[data-kind]'); if (!b) return;
+    showKind = b.dataset.kind; render();
+    say('Showing ' + (showKind === 'all' ? 'all kinds' : KINDS.find(k => k.id === showKind).label.toLowerCase()) + ': ' + shown.length + ' results.');
+    const again = filtersEl.querySelector('[data-kind="' + showKind + '"]'); if (again) again.focus();
+  });
+
+  // ---------- Play, copy ----------
+  async function mediaUrl(p){
+    if (p.url) return p.url;
+    if (p.iaId){
+      const meta = await getJSON('https://archive.org/metadata/' + encodeURIComponent(p.iaId));
+      const files = meta.files || [];
+      const want = p.kind === 'video' ? /\.(mp4|m4v|webm|ogv)$/i : /\.(mp3|ogg|m4a|flac|wav)$/i;
+      const pref = p.kind === 'video' ? /h\.264|mpeg4|512kb/i : /vbr mp3|64kbps mp3|mp3/i;
+      const f = files.find(f => want.test(f.name) && pref.test(f.format || '')) || files.find(f => want.test(f.name));
+      if (!f) throw new Error('no playable file');
+      return 'https://archive.org/download/' + encodeURIComponent(p.iaId) + '/' + f.name.split('/').map(encodeURIComponent).join('/');
+    }
+    if (p.nasaId){
+      const a = await getJSON('https://images-api.nasa.gov/asset/' + encodeURIComponent(p.nasaId));
+      const hrefs = (a.collection?.items || []).map(i => i.href);
+      const want = p.kind === 'video' ? /~(mobile|small|medium|orig)\.mp4$/i : /\.(mp3|m4a|wav)$/i;
+      const h = hrefs.find(h => want.test(h)) || hrefs.find(h => /\.(mp4|mp3|m4a|wav)$/i.test(h));
+      if (!h) throw new Error('no playable file');
+      return h.replace(/^http:/, 'https:');
+    }
+    throw new Error('no playable file');
+  }
+
+  resultsEl.addEventListener('click', async e => {
+    const playBtn = e.target.closest('button[data-play]');
+    const copyBtn = e.target.closest('button[data-copy]');
+    if (playBtn){
+      const r = shown[Number(playBtn.dataset.play)];
+      const slot = playBtn.closest('article').querySelector('.player-slot');
+      const existing = slot.querySelector('audio,video');
+      if (existing){ existing.focus(); return; }
+      playBtn.disabled = true; say('Getting the media for ' + r.title + '…');
+      try {
+        const src = await mediaUrl(r.play);
+        const el = document.createElement(r.play.kind === 'video' ? 'video' : 'audio');
+        el.className = 'player'; el.controls = true; el.preload = 'metadata'; el.src = src;
+        el.setAttribute('aria-label', (r.play.kind === 'video' ? 'Video player: ' : 'Audio player: ') + r.title);
+        slot.appendChild(el);
+        el.focus();
+        try { await el.play(); say('Playing ' + r.title + '. Use the player controls to pause.'); }
+        catch(err){ say('Ready to play ' + r.title + '. Press the play button in the player.'); }
+      } catch(err){
+        say('Sorry, this item can’t be played here. Use its link to open it on ' + r.source + '.');
+      }
+      playBtn.disabled = false;
+    } else if (copyBtn){
+      const r = shown[Number(copyBtn.dataset.copy)];
+      try { await navigator.clipboard.writeText(r.link); say('Link copied: ' + r.title); }
+      catch(err){ say('Could not copy. The link is: ' + r.link); }
+    }
+  });
+
+  // ---------- Start ----------
+  applySize(false);
+  const startQ = new URLSearchParams(location.search).get('q');
+  if (startQ){
+    document.getElementById('q').value = startQ;
+    document.getElementById('search-form').requestSubmit();
+  }
+}
+</script>
+</body>
+</html>
