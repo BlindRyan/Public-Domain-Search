@@ -33,7 +33,6 @@ Each result shows what its archive says about its rights. Most items are in the 
 | Cleveland Museum of Art | USA | Art | CC0 artworks |
 | Minneapolis Institute of Art | USA | Art | Public domain artworks |
 | Open Library | Worldwide | Scanned books you can read online | Public domain scans |
-| Smithsonian Institution | USA | Pictures from 19 museums | CC0 pictures (an optional key lets you search more often: see below) |
 
 When this list was last checked, Project Gutenberg, the Art Institute of Chicago and the Library of Congress sometimes couldn't be reached. When an archive can't be reached, Public Domain Finder says so after the search. Expand **Results from each archive** to see which ones answered.
 
@@ -50,6 +49,7 @@ These need no key, but they couldn't be confirmed when they were added. To try o
 | IMSLP sheet music | Canada | Public domain sheet music (public domain in Canada; check before use elsewhere) |
 | Trove | Australia | Pictures, books and music from Australian libraries (free to view online; check rights). Without a key it allows 10 searches a minute. |
 | DigitalNZ | New Zealand | New Zealand libraries, museums and archives (items free to use and change) |
+| Smithsonian Institution | USA | CC0 pictures from 19 museums. Without a key it uses a shared demonstration key that runs out quickly, so it works best once you add your own free key. |
 
 
 ## Need a free key
@@ -63,7 +63,7 @@ These need no key, but they couldn't be confirmed when they were added. To try o
 | Digital Public Library of America (DPLA) | USA | Millions of items from US libraries ("unlimited re-use" only) |
 | US National Archives | USA | Government records, photos, films and recordings (generally public domain) |
 
-Smithsonian, Europeana, Trove and DigitalNZ also accept your own key. It's optional, but it lets you search more often.
+Smithsonian, Europeana, Trove and DigitalNZ also accept your own key. It's optional, but it lets you search more often. When you save a Smithsonian key, it is switched on for you.
 
 
 ## Getting keys

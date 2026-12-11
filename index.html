@@ -849,7 +849,7 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
     {
       // Smithsonian Open Access: CC0 pictures from 19 Smithsonian museums. Works with the shared
       // DEMO_KEY (about 30 searches an hour); a personal key from api.data.gov removes that limit.
-      id: 'smithsonian', name: 'Smithsonian Institution', kinds: ['images'],
+      id: 'smithsonian', name: 'Smithsonian Institution', kinds: ['images'], off: true, offNote: ' (best with a free key: see Archive keys)',
       key: { optional: true, label: 'Smithsonian (api.data.gov) key', signup: 'https://api.data.gov/signup/' },
       async search(q, page){
         const per = 20;
@@ -1247,7 +1247,7 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
       const saved = store.get('src-' + s.id);
       const blocked = needsKey(s);
       const on = !blocked && (saved ? saved === 'on' : !s.off);
-      const note = blocked ? ' (needs a free key: see Archive keys)' : s.off ? ' (not yet tested)' : '';
+      const note = blocked ? ' (needs a free key: see Archive keys)' : (s.off && !(s.offNote && keyOf(s.id))) ? (s.offNote || ' (not yet tested)') : '';
       return '<div class="check"><input type="checkbox" id="src-' + s.id + '" value="' + s.id + '"' + (on ? ' checked' : '') + (blocked ? ' disabled' : '') + '>'
         + '<label for="src-' + s.id + '">' + esc(s.name) + esc(note) + '</label></div>';
     }).join('');
@@ -1265,13 +1265,15 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
     + '<input type="text" id="key-' + s.id + '" autocomplete="off" spellcheck="false" aria-describedby="key-' + s.id + '-help" value="' + esc(keyOf(s.id)) + '">'
     + '<p class="intro" id="key-' + s.id + '-help">For ' + esc(s.name) + '. <a href="' + esc(s.key.signup) + '">Get a free key<span class="visually-hidden"> for ' + esc(s.name) + '</span></a>.</p></div>').join('');
   document.getElementById('save-keys').addEventListener('click', () => {
-    const before = new Set(keyed.filter(s => !needsKey(s)).map(s => s.id));
+    const had = Object.fromEntries(keyed.map(s => [s.id, !!keyOf(s.id)]));
+    const wasUsable = Object.fromEntries(keyed.map(s => [s.id, !needsKey(s)]));
     for (const s of keyed) store.set('key-' + s.id, document.getElementById('key-' + s.id).value.trim());
-    for (const s of keyed) if (!before.has(s.id) && !needsKey(s)) store.set('src-' + s.id, 'on');
+    // A newly added key switches its archive on
+    const nowOn = keyed.filter(s => !had[s.id] && keyOf(s.id));
+    for (const s of nowOn) store.set('src-' + s.id, 'on');
     buildSources();
-    const nowOn = keyed.filter(s => !before.has(s.id) && !needsKey(s)).map(s => s.name);
-    const nowOff = keyed.filter(s => before.has(s.id) && needsKey(s)).map(s => s.name);
-    say('Keys saved on this computer.' + (nowOn.length ? ' Switched on: ' + nowOn.join(', ') + '.' : '') + (nowOff.length ? ' Switched off (no key): ' + nowOff.join(', ') + '.' : ''));
+    const nowOff = keyed.filter(s => wasUsable[s.id] && needsKey(s)).map(s => s.name);
+    say('Keys saved on this computer.' + (nowOn.length ? ' Switched on: ' + nowOn.map(s => s.name).join(', ') + '.' : '') + (nowOff.length ? ' Switched off (no key): ' + nowOff.join(', ') + '.' : ''));
   });
 
   const chosenKinds = () => KINDS.map(k => k.id).filter(id => document.getElementById('kind-' + id).checked);
@@ -1394,7 +1396,9 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
         report.push('<li>' + esc(s.name) + ': ' + items.length + (items.length === 1 ? ' result' : ' results') + '</li>');
       } else {
         moreBySource[s.id] = false;
-        report.push('<li class="fail">' + esc(s.name) + ': could not be reached right now</li>');
+        const why = String(res.reason?.message || '');
+        report.push('<li class="fail">' + esc(s.name) + ': ' + (/429/.test(why) ? 'too many searches for now. Try again later, or add your own key under Archive keys.'
+          : /40[13]/.test(why) && s.key ? 'the key was not accepted. Check it under Archive keys.' : 'could not be reached right now') + '</li>');
       }
     });
 
