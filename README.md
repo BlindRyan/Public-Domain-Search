@@ -3,7 +3,9 @@
 Search free, public domain audio, books, images and video from several archives at once:
 the Internet Archive (including LibriVox and the Prelinger Archives), Project Gutenberg,
 Wikimedia Commons, Openverse, the Art Institute of Chicago, the Metropolitan Museum of Art,
-the NASA Image and Video Library, the Library of Congress, Wikisource and Europeana.
+the NASA Image and Video Library, the Library of Congress, Wikisource, Europeana,
+Japan Search, the National Library of Norway, Wellcome Collection (UK), Auckland Museum
+(New Zealand), Museums Victoria (Australia) and the Cleveland Museum of Art.
 
 **Use it:** https://blindryan.github.io/Public-Domain-Search/
 
