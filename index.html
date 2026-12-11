@@ -132,7 +132,7 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
 <header>
   <div class="wrap">
     <h1>Public Domain Finder</h1>
-    <p class="intro">Search free, public domain audio, books, images and video from ten archives at once.</p>
+    <p class="intro">Search free, public domain audio, books, images and video from sixteen archives around the world at once.</p>
 
     <div class="display" role="group" aria-label="Display settings">
       <div class="group">
@@ -626,6 +626,168 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
         const items = interleave(ok.map(({ d }) => (d.items || []).map(conv)));
         const more = ok.some(({ d, g }) => page * g.per < Math.min(d.totalResults || 0, 1000));
         return { items, more };
+      }
+    },
+    {
+      // Japan Search: national portal for Japanese libraries, archives and museums,
+      // including the National Diet Library. Public Domain Mark and CC0 items only.
+      // Many titles are in Japanese; searching in Japanese finds the most.
+      id: 'japansearch', name: 'Japan Search (Japan)', kinds: ['books','images','audio','video'],
+      async search(q, page){
+        const per = 15;
+        const ask = r => getJSON('https://jpsearch.go.jp/api/item/search/jps-cross?size=' + per + '&from=' + ((page - 1) * per)
+          + '&f-rights=' + r + '&keyword=' + encodeURIComponent(q));
+        const answers = await Promise.allSettled([ask('pdm'), ask('cc0')]);
+        const ok = answers.filter(a => a.status === 'fulfilled').map(a => a.value);
+        if (!ok.length) throw answers[0].reason;
+        const conv = it => {
+          const c = it.common || {};
+          const cats = [].concat(c.category || []);
+          const ct = String(c.contentsType || '').toLowerCase();
+          const kind = /audio|sound/.test(ct) ? 'audio' : /video|movie/.test(ct) ? 'video'
+            : cats.some(x => /book|doc/.test(x)) ? 'books' : 'images';
+          const when = [].concat(c.temporal || []);
+          const year = when.map(yearOf).find(Boolean) || null;
+          const media = first(c.contentsUrl) || '';
+          return {
+            kind, title: c.title || it.id, creator: clip([...new Set([].concat(c.contributor || []))].join('; '), 120),
+            date: when.join(', '), year,
+            desc: [].concat(c.description || []).join(' '),
+            rights: c.contentsRightsType === 'cc0' ? 'CC0 public domain dedication' : 'Public Domain Mark',
+            link: String(c.linkUrl || ('https://jpsearch.go.jp/item/' + it.id)).replace(/^http:/, 'https:'),
+            thumb: kind === 'audio' || kind === 'video' ? '' : (first(c.thumbnailUrl) || ''), thumbAlt: '',
+            play: (kind === 'audio' || kind === 'video') && media ? { url: media.replace(/^http:/, 'https:'), kind } : null,
+          };
+        };
+        const items = interleave(ok.map(d => (d.list || []).map(conv)));
+        return { items, more: ok.some(d => page * per < (d.hit || 0)) };
+      }
+    },
+    {
+      // National Library of Norway (Nasjonalbiblioteket): only items it marks as public domain.
+      id: 'nbno', name: 'National Library of Norway', kinds: ['books','images','audio','video'],
+      async search(q, page){
+        const per = 30;
+        const data = await getJSON('https://api.nb.no/catalog/v1/items?size=' + per + '&page=' + (page - 1)
+          + '&filter=' + encodeURIComponent('contentClasses:publicdomain') + '&q=' + encodeURIComponent(q));
+        const kindOf = t => /musikk|radio|lyd/.test(t) ? 'audio' : /film|video|tv/.test(t) ? 'video'
+          : /bilder|kart|plakat/.test(t) ? 'images' : 'books';
+        const items = [];
+        for (const it of data._embedded?.items || []){
+          const m = it.metadata || {};
+          if (!it.accessInfo?.isPublicDomain) continue;
+          const types = (m.mediaTypes || []).join(' ');
+          if (/aviser/.test(types)) continue; // whole newspaper issues: too many, and not searchable by title
+          const kind = kindOf(types);
+          const issued = m.originInfo?.issued || '';
+          const others = (m.titleInfos || []).map(t => t.title).filter(t => t && t !== m.title);
+          items.push({
+            kind, title: m.title || 'Untitled', creator: clip((m.creators || []).join('; '), 120),
+            date: issued, year: yearOf(issued),
+            desc: [others.length ? 'Also titled: ' + clip([...new Set(others)].join('; '), 160) + '.' : '',
+                   m.originInfo?.publisher ? 'Published by ' + m.originInfo.publisher + '.' : ''].filter(Boolean).join(' '),
+            rights: 'Public domain (National Library of Norway)',
+            link: 'https://www.nb.no/items/' + it.id,
+            thumb: kind === 'audio' || kind === 'video' ? '' : (it._links?.thumbnail_large?.href || ''), thumbAlt: '',
+          });
+        }
+        return { items, more: (data.page?.number ?? 0) + 1 < (data.page?.totalPages || 0) };
+      }
+    },
+    {
+      // Wellcome Collection (London): medicine, health and the history of science.
+      // Only works with a Public Domain Mark or CC0 licence.
+      id: 'wellcome', name: 'Wellcome Collection (UK)', kinds: ['books','images','audio','video'],
+      async search(q, page){
+        const per = 20;
+        const data = await getJSON('https://api.wellcomecollection.org/catalogue/v2/works?pageSize=' + per + '&page=' + page
+          + '&items.locations.license=pdm,cc-0&include=contributors,production&query=' + encodeURIComponent(q));
+        const items = (data.results || []).map(w => {
+          const wt = String(w.workType?.label || '').toLowerCase();
+          const kind = /audio|sound/.test(wt) ? 'audio' : /video|film/.test(wt) ? 'video'
+            : /picture|image|ephemera|map|photograph/.test(wt) ? 'images' : 'books';
+          const dates = (w.production || []).flatMap(p => (p.dates || []).map(d => d.label)).filter(Boolean);
+          return {
+            kind, title: w.title || 'Untitled',
+            creator: clip((w.contributors || []).map(c => c.agent?.label).filter(Boolean).join('; '), 120),
+            date: dates.join(', '), year: dates.map(yearOf).find(Boolean) || null,
+            desc: [w.workType?.label, w.physicalDescription, w.lettering ? 'Lettering: ' + w.lettering : ''].filter(Boolean).join('. '),
+            rights: w.thumbnail?.license?.label || 'Public Domain Mark',
+            link: 'https://wellcomecollection.org/works/' + w.id,
+            thumb: w.thumbnail?.url || '', thumbAlt: '',
+          };
+        });
+        return { items, more: page < (data.totalPages || 0) };
+      }
+    },
+    {
+      // Auckland Museum (Tāmaki Paenga Hira): items with "No known copyright restrictions".
+      id: 'auckland', name: 'Auckland Museum (New Zealand)', kinds: ['images','books'],
+      async search(q, page){
+        const per = 20;
+        const clean = q.replace(/[^\p{L}\p{N}\s'-]/gu, ' ').trim();
+        const data = await getJSON('https://api.aucklandmuseum.com/search/collectionsonline/_search?size=' + per
+          + '&from=' + ((page - 1) * per) + '&q=' + encodeURIComponent('(' + clean + ') AND copyright:"No known copyright restrictions"'));
+        const items = (data.hits?.hits || []).map(h => {
+          const s = h._source || {};
+          const fmt = [].concat(s.dc_format || [], s.department || []).join(' ').toLowerCase();
+          const kind = /book|manuscript|letter|pamphlet|document|ephemera|library/.test(fmt) && !/photograph|slide|negative|print/.test(fmt) ? 'books' : 'images';
+          const period = (s.period?.time_period || []).map(p => p.text).concat((s.period?.made || []).map(p => p.text).filter(Boolean));
+          const path = String(h._id || '').replace(/^https?:\/\/api\.aucklandmuseum\.com\/id\//, '').replace(/\//g, '-');
+          const rep = String(s.primaryRepresentation || '').replace(/^http:/, 'https:');
+          return {
+            kind, title: plain(first(s.appellation?.['Primary Title']) || first(s.dc_title)) || 'Untitled',
+            creator: clip([].concat(s.dc_contributor || []).join('; '), 120),
+            date: period.join(', '), year: period.map(yearOf).find(Boolean) || null,
+            desc: plain([].concat(s.dc_description || []).join(' ')),
+            rights: 'No known copyright restrictions (Auckland Museum)',
+            link: 'https://www.aucklandmuseum.com/collection/object/am_' + path,
+            thumb: rep ? rep + '?rendering=standard.jpg' : '', thumbAlt: '',
+          };
+        });
+        return { items, more: page * per < (data.hits?.total?.value || 0) };
+      }
+    },
+    {
+      // Museums Victoria (Melbourne): items whose pictures are public domain.
+      id: 'museumsvictoria', name: 'Museums Victoria (Australia)', kinds: ['images','books'],
+      async search(q, page){
+        const per = 20;
+        const data = await getJSON('https://collections.museumsvictoria.com.au/api/search?perpage=' + per + '&page=' + page
+          + '&imagelicence=public+domain&query=' + encodeURIComponent(q));
+        const items = (Array.isArray(data) ? data : []).map(r => {
+          const img = (r.media || []).find(m => m.type === 'image' && /public domain/i.test(m.licence?.name || m.licence?.shortName || ''));
+          return {
+            kind: /library/i.test(r.category || '') ? 'books' : 'images',
+            title: r.displayTitle || r.objectName || 'Untitled',
+            creator: clip([].concat(img?.creators || []).join('; '), 120),
+            date: r.tradeLiteraturePublicationDate || '', year: yearOf(r.displayTitle) || yearOf(r.tradeLiteraturePublicationDate),
+            desc: plain(r.objectSummary || r.physicalDescription || ''),
+            rights: 'Public domain (Museums Victoria)',
+            link: 'https://collections.museumsvictoria.com.au/' + r.id,
+            thumb: img?.small?.uri || img?.thumbnail?.uri || '', thumbAlt: img?.alternativeText || '',
+          };
+        });
+        return { items, more: items.length === per };
+      }
+    },
+    {
+      // Cleveland Museum of Art: CC0 open access artworks with images.
+      id: 'cleveland', name: 'Cleveland Museum of Art', kinds: ['images'],
+      async search(q, page){
+        const per = 20;
+        const data = await getJSON('https://openaccess-api.clevelandart.org/api/artworks/?cc0=1&has_image=1&limit=' + per
+          + '&skip=' + ((page - 1) * per) + '&q=' + encodeURIComponent(q));
+        const items = (data.data || []).map(a => ({
+          kind: 'images', title: a.title || 'Untitled',
+          creator: clip((a.creators || []).map(c => c.description).filter(Boolean).join('; ') || a.culture?.join?.(', ') || '', 120),
+          date: a.creation_date || '', year: a.creation_date_latest || yearOf(a.creation_date),
+          desc: [a.type, a.technique, plain(a.description || '')].filter(Boolean).join('. '),
+          rights: 'CC0 public domain dedication (museum open access)',
+          link: a.url || ('https://www.clevelandart.org/art/' + a.accession_number),
+          thumb: a.images?.web?.url || '', thumbAlt: '',
+        }));
+        return { items, more: page * per < (data.info?.total || 0) };
       }
     },
   ];
