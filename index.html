@@ -132,7 +132,7 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
 <header>
   <div class="wrap">
     <h1>Public Domain Finder</h1>
-    <p class="intro">Search free, public domain audio, books, images and video from several archives at once.</p>
+    <p class="intro">Search free, public domain audio, books, images and video from ten archives at once.</p>
 
     <div class="display" role="group" aria-label="Display settings">
       <div class="group">
@@ -487,7 +487,162 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
         return { items, more: !!(col.links || []).find(l => l.rel === 'next') };
       }
     },
+    {
+      // Library of Congress: no key. Its search is sometimes behind a "verify you are not a bot"
+      // check, which a web page can't pass; then it is reported as not reachable.
+      // There is no public domain filter, so only items dated 1930 or earlier are shown
+      // (sound recordings 1925 or earlier), which are generally public domain in the USA.
+      id: 'loc', name: 'Library of Congress', kinds: ['audio','books','images','video'],
+      async search(q, page){
+        const per = 25;
+        const url = 'https://www.loc.gov/search/?fo=json&c=' + per + '&sp=' + page
+          + '&dates=1000/1930&q=' + encodeURIComponent(q);
+        const data = await getJSON(url, 20000);
+        const items = [];
+        for (const r of data.results || []){
+          const online = [].concat(r.online_format || []).map(s => String(s).toLowerCase());
+          const original = [].concat(r.original_format || []).map(s => String(s).toLowerCase());
+          const has = (list, re) => list.some(s => re.test(s));
+          let kind = null;
+          if (has(online, /audio/)) kind = 'audio';
+          else if (has(online, /video/)) kind = 'video';
+          else if (has(original, /book|periodical|newspaper|manuscript|legislation|notated music/) || has(online, /online text|pdf/)) kind = 'books';
+          else if (has(online, /image/)) kind = 'images';
+          if (!kind) continue; // not viewable online
+          const year = yearOf(r.date) || yearOf(first(r.dates));
+          if (!year || year > 1930 || (kind === 'audio' && year > 1925)) continue;
+          const link = String(r.url || r.id || '').replace(/^http:/, 'https:');
+          if (!link) continue;
+          items.push({
+            kind, title: plain(r.title) || 'Untitled',
+            creator: clip([].concat(r.contributor || []).join('; '), 120),
+            date: String(r.date || year), year,
+            desc: plain([].concat(r.description || []).join(' ')),
+            rights: 'Public domain in the USA (from ' + (kind === 'audio' ? '1925' : '1930') + ' or earlier). Check the Library of Congress rights notes before reuse.',
+            link, thumb: (kind === 'images' || kind === 'books') ? String(first(r.image_url) || '').replace(/^\/\//, 'https://').replace(/#.*$/, '') : '',
+            thumbAlt: '',
+            play: (kind === 'audio' || kind === 'video') ? { locUrl: link, found: findMedia(r, kind), kind } : null,
+          });
+        }
+        return { items, more: !!data.pagination?.next };
+      }
+    },
+    {
+      // Wikisource (English): texts transcribed by volunteers. Only works whose main page
+      // carries a public domain licence (PD-old, PD-US, PD-USGov and so on) are shown.
+      id: 'wikisource', name: 'Wikisource', kinds: ['books'],
+      async search(q, page){
+        const api = 'https://en.wikisource.org/w/api.php?action=query&format=json&origin=*';
+        const per = 30;
+        const s = await getJSON(api + '&list=search&srnamespace=0&srprop=snippet&srlimit=' + per
+          + '&sroffset=' + ((page - 1) * per) + '&srsearch=' + encodeURIComponent(q));
+        const hits = s.query?.search || [];
+        // Chapters of the same work are shown once, as the part they belong to
+        const chapter = /^(chapter|ch\.|part|book|section|canto|act|scene|letter|volume|vol\.)\b|^[0-9ivxlc]+$/i;
+        const shownTitle = t => {
+          const parts = t.split('/');
+          while (parts.length > 1 && chapter.test(parts[parts.length - 1].trim())) parts.pop();
+          return parts.join('/');
+        };
+        const bases = [...new Set(hits.map(h => h.title.split('/')[0]))];
+        const info = {};
+        if (bases.length){
+          const c = await getJSON(api + '&redirects=1&prop=categories&cllimit=max&clshow=!hidden&titles='
+            + encodeURIComponent(bases.join('|')));
+          const renamed = {};
+          for (const n of [...(c.query?.normalized || []), ...(c.query?.redirects || [])]) renamed[n.from] = n.to;
+          const byTitle = {};
+          for (const p of Object.values(c.query?.pages || {})) byTitle[p.title] = (p.categories || []).map(x => x.title.replace(/^Category:/, ''));
+          for (const b of bases){ let t = b; for (let i = 0; i < 3 && renamed[t]; i++) t = renamed[t]; info[b] = byTitle[t] || []; }
+        }
+        const seen = new Set(), items = [];
+        for (const h of hits){
+          const base = h.title.split('/')[0];
+          const cats = info[base] || [];
+          const pd = cats.find(x => /^PD-/i.test(x));
+          if (!pd) continue; // not marked public domain
+          const t = shownTitle(h.title);
+          if (seen.has(t)) continue; seen.add(t);
+          const parts = t.split('/');
+          const title = parts.length > 1 ? parts[parts.length - 1] + ', from ' + parts.slice(0, -1).join(', ') : t;
+          const worksCat = cats.find(x => /^\d{4} works$/.test(x));
+          const spoken = cats.includes('Spoken works');
+          items.push({
+            kind: 'books', title, creator: '',
+            date: worksCat ? worksCat.slice(0, 4) : '', year: worksCat ? Number(worksCat.slice(0, 4)) : null,
+            desc: (spoken ? 'Wikisource also has a spoken (audio) recording of this work. ' : '') + plain(h.snippet),
+            rights: wikisourceRights(pd),
+            link: 'https://en.wikisource.org/wiki/' + encodeURIComponent(t.replace(/ /g, '_')).replace(/%2F/g, '/'),
+            thumb: '', thumbAlt: '',
+          });
+        }
+        return { items, more: !!s.continue };
+      }
+    },
+    {
+      // Europeana: thousands of European libraries, archives and museums, including
+      // Europeana Sounds. Only items marked Public Domain Mark or CC0 are requested.
+      id: 'europeana', name: 'Europeana', kinds: ['audio','books','images','video'],
+      async search(q, page){
+        const per = 24;
+        const types = { audio: 'SOUND', books: 'TEXT', images: 'IMAGE', video: 'VIDEO' };
+        const want = chosenKinds().map(k => types[k]).filter(Boolean);
+        const url = 'https://api.europeana.eu/record/v2/search.json?profile=standard&wskey=' + EUROPEANA_KEY
+          + '&rows=' + per + '&start=' + ((page - 1) * per + 1)
+          + '&qf=' + encodeURIComponent('RIGHTS:*publicdomain*')
+          + want.map(t => '&qf=TYPE:' + t).join('')
+          + (want.includes('IMAGE') ? '&qf=TYPE:3D' : '')
+          + '&query=' + encodeURIComponent(q);
+        const data = await getJSON(url);
+        if (data.success === false) throw new Error(data.error || 'Europeana error');
+        const kindOf = { SOUND: 'audio', VIDEO: 'video', TEXT: 'books', IMAGE: 'images', '3D': 'images' };
+        const items = (data.items || []).map(i => {
+          const kind = kindOf[i.type] || 'images';
+          const la = i.dcTitleLangAware || {};
+          const title = first(la.en) || first(la.def) || first(i.title) || 'Untitled';
+          const creators = [...new Set([].concat(i.dcCreator || []).filter(c => !/^https?:/.test(c)))];
+          const otherTitles = [...new Set([].concat(i.title || []))].filter(t => t !== title);
+          const rights = [].concat(i.rights || []).join(' ');
+          const media = String(first(i.edmIsShownBy) || '').replace(/^http:/, 'https:');
+          return {
+            kind, title, creator: clip(creators.join('; '), 120),
+            date: first(i.year) || '', year: Number(first(i.year)) || null,
+            desc: [otherTitles.length ? 'Also titled: ' + clip(otherTitles.join('; '), 160) + '.' : '',
+                   plain([].concat(i.dcDescription || []).join(' ')),
+                   i.dataProvider ? 'From ' + first(i.dataProvider) + (i.country ? ', ' + first(i.country) : '') + '.' : '']
+                   .filter(Boolean).join(' '),
+            rights: /zero/.test(rights) ? 'CC0 public domain dedication' : 'Public Domain Mark',
+            link: String(i.guid || '').replace(/\?.*$/, '') || first(i.edmIsShownAt),
+            thumb: (kind === 'images' || kind === 'books') ? (first(i.edmPreview) || '') : '', thumbAlt: '',
+            play: (kind === 'audio' || kind === 'video') && media ? { url: media, kind } : null,
+          };
+        });
+        return { items, more: page * per < Math.min(data.totalResults || 0, 1000) };
+      }
+    },
   ];
+
+  // Europeana's public demonstration key. A personal key (free from europeana.eu) can replace it.
+  const EUROPEANA_KEY = 'api2demo';
+
+  function wikisourceRights(tag){
+    if (/^PD-old/i.test(tag)) return 'Public domain: the author died long ago (Wikisource licence ' + tag + ')';
+    if (/^PD-(USGov|NASA|EdictGov|UN)/i.test(tag)) return 'Public domain: a government work (Wikisource licence ' + tag + ')';
+    if (/^PD-US/i.test(tag)) return 'Public domain in the USA (Wikisource licence ' + tag + ')';
+    return 'Public domain (Wikisource licence ' + tag + ')';
+  }
+
+  // Look through a Library of Congress record for a file that can be played
+  function findMedia(obj, kind){
+    const want = kind === 'video' ? /\.(mp4|m4v|webm)(\?|$)/i : /\.(mp3|m4a|ogg|wav)(\?|$)/i;
+    const stack = [obj]; let n = 0;
+    while (stack.length && n++ < 5000){
+      const v = stack.pop();
+      if (typeof v === 'string'){ if (/^(https?:)?\/\//.test(v) && want.test(v)) return v.replace(/^\/\//, 'https://').replace(/^http:/, 'https:'); }
+      else if (v && typeof v === 'object') for (const k in v) stack.push(v[k]);
+    }
+    return '';
+  }
 
   // ---------- Build the checkboxes ----------
   const kindsBox = document.getElementById('kinds');
@@ -689,6 +844,13 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
       const h = hrefs.find(h => want.test(h)) || hrefs.find(h => /\.(mp4|mp3|m4a|wav)$/i.test(h));
       if (!h) throw new Error('no playable file');
       return h.replace(/^http:/, 'https:');
+    }
+    if (p.locUrl){
+      if (p.found) return p.found;
+      const item = await getJSON(p.locUrl + (p.locUrl.includes('?') ? '&' : '?') + 'fo=json', 20000);
+      const f = findMedia(item.resources || item, p.kind);
+      if (!f) throw new Error('no playable file');
+      return f;
     }
     throw new Error('no playable file');
   }
