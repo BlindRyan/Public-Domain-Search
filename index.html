@@ -446,13 +446,12 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
     },
     {
       id: 'met', name: 'The Metropolitan Museum of Art', kinds: ['images'],
-      ids: null, idsFor: '',
       async search(q, page){
-        if (this.idsFor !== q){
-          const s = await getJSON('https://collectionapi.metmuseum.org/public/collection/v1/search?hasImages=true&q=' + encodeURIComponent(q));
-          this.ids = s.objectIDs || []; this.idsFor = q;
-        }
-        const per = 12, slice = this.ids.slice((page - 1) * per, page * per);
+        // The Met retired its old search on 1 October 2026; v1.1 is paginated with offset and limit
+        const per = 12;
+        const s = await getJSON('https://collectionapi.metmuseum.org/public/collection/v1.1/search?hasImages=true&isPublicDomain=true'
+          + '&offset=' + ((page - 1) * per) + '&limit=' + per + '&q=' + encodeURIComponent(q));
+        const slice = s.objectIDs || [];
         const objs = await Promise.allSettled(slice.map(id => getJSON('https://collectionapi.metmuseum.org/public/collection/v1/objects/' + id)));
         const items = objs.filter(o => o.status === 'fulfilled' && o.value.isPublicDomain).map(o => {
           const m = o.value;
@@ -463,7 +462,7 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
             link: m.objectURL, thumb: m.primaryImageSmall || '', thumbAlt: '',
           };
         });
-        return { items, more: page * per < this.ids.length };
+        return { items, more: page * per < (s.total || 0) };
       }
     },
     {
