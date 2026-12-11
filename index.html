@@ -111,6 +111,10 @@ summary{cursor:pointer;font-weight:700;min-height:2.75rem;display:flex;align-ite
 .player{width:100%;margin-top:.5rem}
 video.player{max-height:24rem;background:#000}
 .more{margin:1.5rem 0}
+.keyrow{margin:1rem 0}
+.keyrow label{display:block;margin-bottom:.3rem}
+.keyrow input{font:inherit;font-size:1.125rem;color:var(--ink);background:var(--bg);border:.15rem solid var(--line);border-radius:.4rem;min-height:2.9rem;width:100%;padding:.5rem .75rem}
+.keyrow p{margin:.25rem 0 0}
 footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem;color:var(--muted)}
 .visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
@@ -132,7 +136,7 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
 <header>
   <div class="wrap">
     <h1>Public Domain Finder</h1>
-    <p class="intro">Search free, public domain audio, books, images and video from sixteen archives around the world at once.</p>
+    <p class="intro">Search free, public domain audio, books, images and video from archives around the world at once.</p>
 
     <div class="display" role="group" aria-label="Display settings">
       <div class="group">
@@ -184,6 +188,15 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
     </details>
   </form>
 
+  <details id="keys-section">
+    <summary>Archive keys</summary>
+    <p>Some archives need a free key before Public Domain Finder can search them, and a few work better with your own key.
+    Paste each key you have below and choose <strong>Save keys</strong>. Keys are kept only in this browser on this computer.
+    <a href="https://github.com/BlindRyan/Public-Domain-Search/blob/main/ARCHIVES.md#getting-keys">How to get each key, step by step</a>.</p>
+    <div id="keys"></div>
+    <button type="button" id="save-keys">Save keys</button>
+  </details>
+
   <div id="status" class="status" role="status" aria-live="polite"></div>
 
   <section aria-labelledby="results-heading">
@@ -214,6 +227,7 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
 <footer>
   <div class="wrap">
     <p><strong>About public domain status.</strong> Each result shows what its archive says about its rights. Most of these works are in the public domain in the United States. Copyright rules differ between countries, so if you plan to publish or sell something, check its status where you live, and follow the link to read the archive's own notes.</p>
+    <p><strong>Archives:</strong> <a href="https://github.com/BlindRyan/Public-Domain-Search/blob/main/ARCHIVES.md">the full list of archives, what each one has, and how to get keys</a>.</p>
     <p><strong>Install it:</strong> as a Windows program, or as an app on Windows, Mac, phones and tablets. <a href="https://github.com/BlindRyan/Public-Domain-Search/blob/main/INSTALL.md">How to install Public Domain Finder</a>.</p>
     <p>Searches go straight from your browser to the archives. This page keeps nothing except your display settings, which stay on your own computer.</p>
   </div>
@@ -590,7 +604,7 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
           { kinds: kinds.filter(k => k === 'audio' || k === 'video'), per: 12 },
           { kinds: kinds.filter(k => k === 'books' || k === 'images'), per: 20 },
         ].filter(g => g.kinds.length);
-        const ask = g => getJSON('https://api.europeana.eu/record/v2/search.json?profile=standard&wskey=' + EUROPEANA_KEY
+        const ask = g => getJSON('https://api.europeana.eu/record/v2/search.json?profile=standard&wskey=' + encodeURIComponent(keyOf('europeana') || EUROPEANA_KEY_DEFAULT)
           + '&rows=' + g.per + '&start=' + ((page - 1) * g.per + 1)
           + '&qf=' + encodeURIComponent('RIGHTS:*publicdomain*')
           + g.kinds.flatMap(k => types[k]).map(t => '&qf=TYPE:' + t).join('')
@@ -790,10 +804,415 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
         return { items, more: page * per < (data.info?.total || 0) };
       }
     },
+    {
+      // Minneapolis Institute of Art: artworks it marks "Public Domain".
+      id: 'mia', name: 'Minneapolis Institute of Art', kinds: ['images'],
+      async search(q, page){
+        const per = 20;
+        const clean = q.replace(/[^\p{L}\p{N}\s'-]/gu, ' ').trim();
+        const data = await getJSON('https://search.artsmia.org/' + encodeURIComponent('(' + clean + ') rights_type:"Public Domain"')
+          + '?size=' + per + '&from=' + ((page - 1) * per));
+        const items = (data.hits?.hits || []).map(h => {
+          const a = h._source || {};
+          return {
+            kind: 'images', title: a.title || 'Untitled', creator: a.artist || a.culture || '',
+            date: a.dated || '', year: yearOf(a.dated),
+            desc: [a.classification, a.medium, plain(a.description || '')].filter(Boolean).join('. '),
+            rights: 'Public domain (museum open access)',
+            link: 'https://collections.artsmia.org/art/' + (a.id ?? h._id),
+            thumb: a.image === 'valid' ? 'https://1.api.artsmia.org/' + (a.id ?? h._id) + '.jpg' : '', thumbAlt: '',
+          };
+        });
+        const total = data.hits?.total?.value ?? data.hits?.total ?? 0;
+        return { items, more: page * per < total };
+      }
+    },
+    {
+      // Open Library: public domain scanned books you can read online (from the Internet Archive).
+      id: 'openlibrary', name: 'Open Library', kinds: ['books'],
+      async search(q, page){
+        const per = 20;
+        const data = await getJSON('https://openlibrary.org/search.json?has_fulltext=true&public_scan_b=true&limit=' + per + '&page=' + page
+          + '&fields=key,title,author_name,first_publish_year,cover_i,ebook_access,language,subject&q=' + encodeURIComponent(q));
+        const items = (data.docs || []).filter(d => !d.ebook_access || d.ebook_access === 'public').map(d => ({
+          kind: 'books', title: d.title || 'Untitled', creator: clip((d.author_name || []).join('; '), 120),
+          date: d.first_publish_year ? String(d.first_publish_year) : '', year: d.first_publish_year || null,
+          desc: (d.subject || []).slice(0, 5).join('; '),
+          rights: 'Public domain scan, free to read (Open Library)',
+          link: 'https://openlibrary.org' + d.key,
+          read: 'https://openlibrary.org' + d.key,
+          thumb: d.cover_i ? 'https://covers.openlibrary.org/b/id/' + d.cover_i + '-M.jpg' : '', thumbAlt: '',
+        }));
+        return { items, more: page * per < (data.numFound || 0) };
+      }
+    },
+    {
+      // Smithsonian Open Access: CC0 pictures from 19 Smithsonian museums. Works with the shared
+      // DEMO_KEY (about 30 searches an hour); a personal key from api.data.gov removes that limit.
+      id: 'smithsonian', name: 'Smithsonian Institution', kinds: ['images'], off: true, offNote: ' (best with a free key: see Archive keys)',
+      key: { optional: true, label: 'Smithsonian (api.data.gov) key', signup: 'https://api.data.gov/signup/' },
+      async search(q, page){
+        const per = 20;
+        const data = await getJSON('https://api.si.edu/openaccess/api/v1.0/search?rows=' + per + '&start=' + ((page - 1) * per)
+          + '&api_key=' + encodeURIComponent(keyOf('smithsonian') || 'DEMO_KEY')
+          + '&q=' + encodeURIComponent('(' + q + ') AND online_visual_material:true'));
+        const items = [];
+        for (const row of data.response?.rows || []){
+          const c = row.content || {}, d = c.descriptiveNonRepeating || {};
+          const img = (d.online_media?.media || []).find(m => m.usage?.access === 'CC0' && /image/i.test(m.type || ''));
+          if (!img) continue;
+          const ft = c.freetext || {};
+          const date = (ft.date || []).map(x => x.content).filter(Boolean)[0] || [].concat(c.indexedStructured?.date || [])[0] || '';
+          items.push({
+            kind: 'images', title: plain(row.title) || 'Untitled',
+            creator: clip((ft.name || []).map(x => x.content).join('; '), 120),
+            date, year: yearOf(date),
+            desc: [img.extDescrAccessibility || '', (ft.notes || []).map(x => x.content).slice(0, 2).join(' '), d.data_source ? 'From ' + d.data_source + '.' : '']
+                    .filter(Boolean).join(' '),
+            rights: 'CC0 public domain dedication (Smithsonian Open Access)',
+            link: d.record_link || d.guid || '',
+            thumb: img.thumbnail || img.content || '', thumbAlt: img.altTextAccessibility || '',
+          });
+        }
+        return { items, more: page * per < (data.response?.rowCount || 0) };
+      }
+    },
+    {
+      // Freesound: sound effects and field recordings released as CC0. Needs a free key.
+      id: 'freesound', name: 'Freesound (sound effects)', kinds: ['audio'],
+      key: { label: 'Freesound API key', signup: 'https://freesound.org/apiv2/apply' },
+      async search(q, page){
+        const per = 20;
+        const data = await getJSON('https://freesound.org/apiv2/search/text/?page_size=' + per + '&page=' + page
+          + '&token=' + encodeURIComponent(keyOf('freesound'))
+          + '&filter=' + encodeURIComponent('license:"Creative Commons 0"')
+          + '&fields=id,name,username,description,previews,created,url,duration,tags&query=' + encodeURIComponent(q));
+        const items = (data.results || []).map(s => ({
+          kind: 'audio', title: s.name || 'Untitled', creator: s.username || '',
+          date: (s.created || '').slice(0, 10), year: yearOf(s.created),
+          desc: [s.duration ? 'Length: ' + Math.round(s.duration) + ' seconds.' : '', plain(s.description || '')].filter(Boolean).join(' '),
+          rights: 'CC0 public domain dedication (Freesound)',
+          link: s.url || ('https://freesound.org/s/' + s.id + '/'),
+          thumb: '', thumbAlt: '',
+          play: s.previews?.['preview-hq-mp3'] ? { url: s.previews['preview-hq-mp3'], kind: 'audio' } : null,
+        }));
+        return { items, more: !!data.next };
+      }
+    },
+    {
+      // Flickr Commons: photos from libraries and archives worldwide marked "no known copyright restrictions".
+      id: 'flickr', name: 'Flickr Commons', kinds: ['images'],
+      key: { label: 'Flickr API key', signup: 'https://www.flickr.com/services/apps/create/apply/' },
+      async search(q, page){
+        const data = await getJSON('https://api.flickr.com/services/rest/?method=flickr.photos.search&format=json&nojsoncallback=1'
+          + '&is_commons=true&per_page=20&page=' + page + '&extras=owner_name,date_taken,url_m,description'
+          + '&api_key=' + encodeURIComponent(keyOf('flickr')) + '&text=' + encodeURIComponent(q));
+        if (data.stat === 'fail') throw new Error((data.code === 100 ? 'HTTP 401 ' : '') + (data.message || 'Flickr error'));
+        const p = data.photos || {};
+        const items = (p.photo || []).map(x => ({
+          kind: 'images', title: x.title || 'Untitled', creator: x.ownername || '',
+          date: x.datetaken ? String(x.datetaken).slice(0, 10) : '', year: yearOf(x.datetaken),
+          desc: plain(x.description?._content || ''),
+          rights: 'No known copyright restrictions (Flickr Commons)',
+          link: 'https://www.flickr.com/photos/' + x.owner + '/' + x.id,
+          thumb: x.url_m || '', thumbAlt: '',
+        }));
+        return { items, more: (p.page || 1) < (p.pages || 0) };
+      }
+    },
+    {
+      // Te Papa (Museum of New Zealand): items whose images have no known copyright restrictions.
+      id: 'tepapa', name: 'Te Papa (New Zealand)', kinds: ['images'],
+      key: { label: 'Te Papa API key', signup: 'https://data.tepapa.govt.nz/docs/register.html' },
+      async search(q, page){
+        const per = 20;
+        const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15000);
+        let data;
+        try {
+          const r = await fetch('https://data.tepapa.govt.nz/collection/search?size=' + per + '&from=' + ((page - 1) * per) + '&q=' + encodeURIComponent(q),
+            { headers: { 'x-api-key': keyOf('tepapa'), 'Accept': 'application/json' }, signal: ctl.signal });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          data = await r.json();
+        } finally { clearTimeout(t); }
+        const items = [];
+        for (const o of data.results || []){
+          const reps = [].concat(o.hasRepresentation || []);
+          const rep = reps.find(x => /no known copyright|public domain/i.test(x.rights?.title || ''));
+          if (!rep) continue;
+          const prod = [].concat(o.production || []);
+          const date = prod.map(p => p.verbatimProductionDate || p.createdDate).filter(Boolean)[0] || '';
+          items.push({
+            kind: 'images', title: o.title || 'Untitled',
+            creator: clip(prod.map(p => p.contributor?.title).filter(Boolean).join('; '), 120),
+            date, year: yearOf(date), desc: plain(o.description || o.physicalDescription || ''),
+            rights: rep.rights.title + ' (Te Papa)',
+            link: 'https://collections.tepapa.govt.nz/object/' + o.id,
+            thumb: rep.previewUrl || rep.contentUrl || '', thumbAlt: '',
+          });
+        }
+        return { items, more: page * per < (data._metadata?.resultset?.count || 0) };
+      }
+    },
+    {
+      // Biodiversity Heritage Library: natural history books and journals, mostly public domain.
+      id: 'bhl', name: 'Biodiversity Heritage Library', kinds: ['books'],
+      key: { label: 'Biodiversity Heritage Library API key', signup: 'https://www.biodiversitylibrary.org/getapikey' },
+      async search(q, page){
+        const data = await getJSON('https://www.biodiversitylibrary.org/api3?op=PublicationSearch&searchtype=F&format=json&page=' + page
+          + '&apikey=' + encodeURIComponent(keyOf('bhl')) + '&searchterm=' + encodeURIComponent(q));
+        if (data.Status && data.Status !== 'ok') throw new Error(data.ErrorMessage || 'BHL error');
+        const items = (data.Result || []).map(r => ({
+          kind: 'books', title: r.Title || r.FullTitle || 'Untitled',
+          creator: clip((r.Authors || []).map(a => a.Name).join('; '), 120),
+          date: r.PublicationDate || r.Date || '', year: yearOf(r.PublicationDate || r.Date),
+          desc: [r.BHLType, r.Genre, r.ContainerTitle ? 'In ' + r.ContainerTitle : ''].filter(Boolean).join('. '),
+          rights: 'Mostly public domain: check the item’s rights on the Biodiversity Heritage Library',
+          link: r.PartUrl || r.ItemUrl || r.TitleUrl || ('https://www.biodiversitylibrary.org/bibliography/' + r.TitleID),
+          read: r.PartUrl || r.ItemUrl || r.TitleUrl || '',
+          thumb: '', thumbAlt: '',
+        }));
+        return { items, more: items.length >= 100 };
+      }
+    },
+    {
+      // Digital Public Library of America: millions of items from US libraries; "Unlimited Re-Use" only.
+      id: 'dpla', name: 'Digital Public Library of America', kinds: ['books','images','audio','video'],
+      key: { label: 'DPLA API key', signup: 'https://pro.dp.la/developers/policies' },
+      async search(q, page){
+        const per = 20;
+        const data = await getJSON('https://api.dp.la/v2/items?page_size=' + per + '&page=' + page
+          + '&rightsCategory=' + encodeURIComponent('Unlimited Re-Use')
+          + '&api_key=' + encodeURIComponent(keyOf('dpla')) + '&q=' + encodeURIComponent(q));
+        const items = (data.docs || []).map(d => {
+          const s = d.sourceResource || {};
+          const types = [].concat(s.type || []).join(' ').toLowerCase();
+          const kind = /sound/.test(types) ? 'audio' : /moving/.test(types) ? 'video' : /text/.test(types) ? 'books' : 'images';
+          const date = [].concat(s.date || []).map(x => x.displayDate || x).filter(x => typeof x === 'string')[0] || '';
+          return {
+            kind, title: first(s.title) || 'Untitled', creator: clip([].concat(s.creator || []).join('; '), 120),
+            date, year: yearOf(date), desc: plain([].concat(s.description || []).join(' ')) + (d.dataProvider?.name || d.dataProvider ? ' From ' + (d.dataProvider?.name || first(d.dataProvider)) + '.' : ''),
+            rights: 'Unlimited re-use (DPLA)' + (d.rights ? ': ' + d.rights : ''),
+            link: first(d.isShownAt) || ('https://dp.la/item/' + d.id),
+            thumb: kind === 'images' || kind === 'books' ? (first(d.object) || '') : '', thumbAlt: '',
+          };
+        });
+        return { items, more: page * per < (data.count || 0) };
+      }
+    },
+    {
+      // Trove (National Library of Australia): pictures, books and music free to view online.
+      // Works without a key at 10 searches a minute; a free key raises that. Starts switched off (not yet confirmed).
+      id: 'trove', name: 'Trove (Australia)', kinds: ['books','images','audio'], off: true,
+      key: { optional: true, label: 'Trove API key', signup: 'https://trove.nla.gov.au/about/create-something/using-api' },
+      cursors: {},
+      async search(q, page){
+        const cat = { images: 'image', books: 'book', audio: 'music' };
+        const cats = chosenKinds().map(k => cat[k]).filter(Boolean);
+        if (!cats.length) return { items: [], more: false };
+        const ck = q + '|' + cats.join(','), cursor = page === 1 ? '*' : (this.cursors[ck] || '*');
+        const data = await getJSON('https://api.trove.nla.gov.au/v3/result?encoding=json&reclevel=brief&n=15&l-availability=y%2Ff'
+          + cats.map(c => '&category=' + c).join('') + '&s=' + encodeURIComponent(cursor)
+          + (keyOf('trove') ? '&key=' + encodeURIComponent(keyOf('trove')) : '') + '&q=' + encodeURIComponent(q));
+        const kindOf = { image: 'images', book: 'books', music: 'audio' };
+        let next = '';
+        const lists = (data.category || []).map(c => {
+          if (c.records?.nextStart) next = c.records.nextStart;
+          return (c.records?.work || []).map(w => {
+            const ids = [].concat(w.identifier || []);
+            return {
+              kind: kindOf[c.code] || 'images', title: plain(w.title) || 'Untitled',
+              creator: clip([].concat(w.contributor || []).join('; '), 120),
+              date: String(w.issued || ''), year: yearOf(w.issued),
+              desc: [].concat(w.type || []).join(', '),
+              rights: 'Free to view online. Check the rights shown on Trove before reuse.',
+              link: w.troveUrl || ('https://trove.nla.gov.au/work/' + w.id),
+              thumb: ids.find(i => i.linktype === 'thumbnail')?.value || '', thumbAlt: '',
+            };
+          });
+        });
+        this.cursors[ck] = next;
+        return { items: interleave(lists), more: !!next };
+      }
+    },
+    {
+      // DigitalNZ: New Zealand libraries, museums and archives; items free to use and change.
+      // No key needed; a personal key (sent as a header) is optional. Starts switched off (not yet confirmed).
+      id: 'digitalnz', name: 'DigitalNZ (New Zealand)', kinds: ['books','images','audio','video'], off: true,
+      key: { optional: true, label: 'DigitalNZ API key', signup: 'https://digitalnz.org/developers/api-docs-v3' },
+      async search(q, page){
+        const per = 20;
+        const url = 'https://api.digitalnz.org/v3/records.json?per_page=' + per + '&page=' + page
+          + '&and[usage][]=' + encodeURIComponent('Use commercially') + '&and[usage][]=Modify&text=' + encodeURIComponent(q);
+        const k = keyOf('digitalnz');
+        const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15000);
+        let data;
+        try {
+          const r = await fetch(url, { headers: k ? { 'Authentication-Token': k } : {}, signal: ctl.signal });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          data = await r.json();
+        } finally { clearTimeout(t); }
+        const s = data.search || {};
+        const items = (s.results || []).map(r => {
+          const cats = [].concat(r.category || []).join(' ').toLowerCase();
+          const kind = /audio/.test(cats) ? 'audio' : /video/.test(cats) ? 'video'
+            : /book|newspaper|journal|manuscript|article|research/.test(cats) ? 'books' : 'images';
+          return {
+            kind, title: r.title || 'Untitled', creator: clip([].concat(r.creator || []).join('; '), 120),
+            date: r.display_date || '', year: yearOf(r.display_date),
+            desc: plain(r.description || '') + ([].concat(r.content_partner || []).length ? ' From ' + [].concat(r.content_partner).join(', ') + '.' : ''),
+            rights: 'Free to use and change (DigitalNZ)' + (r.rights_url ? ': ' + r.rights_url : ''),
+            link: r.landing_url || r.source_url || ('https://digitalnz.org/records/' + r.id),
+            thumb: r.thumbnail_url || r.large_thumbnail_url || '', thumbAlt: '',
+          };
+        });
+        return { items, more: page * per < (s.result_count || 0) };
+      }
+    },
+    {
+      // US National Archives catalog: government records (generally public domain) viewable online.
+      id: 'nara', name: 'US National Archives', kinds: ['books','images','audio','video'],
+      key: { label: 'National Archives catalog API key', signup: 'mailto:Catalog_API@nara.gov?subject=API%20key%20request' },
+      async search(q, page){
+        const per = 20;
+        const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 20000);
+        let data;
+        try {
+          const r = await fetch('https://catalog.archives.gov/api/v2/records/search?availableOnline=true&limit=' + per + '&page=' + page + '&q=' + encodeURIComponent(q),
+            { headers: { 'x-api-key': keyOf('nara'), 'Content-Type': 'application/json' }, signal: ctl.signal });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          data = await r.json();
+        } finally { clearTimeout(t); }
+        const hits = data.body?.hits || {};
+        const items = (hits.hits || []).map(h => {
+          const rec = h._source?.record || {};
+          const objs = [].concat(rec.digitalObjects || []);
+          const types = objs.map(o => String(o.objectType || '')).join(' ').toLowerCase();
+          const kind = /audio|sound/.test(types) ? 'audio' : /video|movie/.test(types) ? 'video' : /image|jpg|jpeg|tif/.test(types) ? 'images' : 'books';
+          const media = objs.find(o => kind === 'audio' ? /audio|mp3|wav/i.test(o.objectType || o.objectUrl) : /video|mp4/i.test(o.objectType || o.objectUrl));
+          const year = rec.coverageStartDate?.year || rec.productionDates?.[0]?.year || null;
+          return {
+            kind, title: rec.title || 'Untitled', creator: clip([].concat(rec.creators || []).map(c => c.heading || c).filter(x => typeof x === 'string').join('; '), 120),
+            date: year ? String(year) : '', year,
+            desc: plain(rec.scopeAndContentNote || ''),
+            rights: 'US government record: generally public domain (National Archives)',
+            link: 'https://catalog.archives.gov/id/' + rec.naId,
+            thumb: kind === 'images' ? (objs.find(o => /jpe?g|png|gif/i.test(o.objectUrl || ''))?.objectUrl || '') : '', thumbAlt: '',
+            play: (kind === 'audio' || kind === 'video') && media?.objectUrl ? { url: media.objectUrl, kind } : null,
+          };
+        });
+        return { items, more: page * per < (hits.total?.value || 0) };
+      }
+    },
+    {
+      // Finna (Finland): museums, libraries and archives; items marked free to use.
+      // Not yet confirmed to work from a web page, so it starts switched off.
+      id: 'finna', name: 'Finna (Finland)', kinds: ['books','images','audio','video'], off: true,
+      async search(q, page){
+        const per = 20;
+        const data = await getJSON('https://api.finna.fi/v1/search?type=AllFields&lng=en-gb&limit=' + per + '&page=' + page
+          + '&filter[]=' + encodeURIComponent('usage_rights_str_mv:"usage_A"')
+          + ['id','title','formats','images','nonPresenterAuthors','year','imageRights','summary','buildings'].map(f => '&field[]=' + f).join('')
+          + '&lookfor=' + encodeURIComponent(q));
+        const items = (data.records || []).map(r => {
+          const fmt = (r.formats || []).map(f => f.value).join(' ');
+          const kind = /Sound|Music/.test(fmt) ? 'audio' : /Video/.test(fmt) ? 'video' : /Book|Journal|Text|Document/.test(fmt) ? 'books' : 'images';
+          return {
+            kind, title: r.title || 'Untitled', creator: clip((r.nonPresenterAuthors || []).map(a => a.name).join('; '), 120),
+            date: r.year || '', year: yearOf(r.year),
+            desc: [[].concat(r.summary || []).join(' '), (r.buildings || []).map(b => b.translated).filter(Boolean).slice(-1).join('')].filter(Boolean).join(' '),
+            rights: 'Free to use' + (r.imageRights?.copyright ? ' (' + r.imageRights.copyright + ')' : '') + ' (Finna)',
+            link: 'https://finna.fi/Record/' + encodeURIComponent(r.id),
+            thumb: r.images?.[0] ? 'https://api.finna.fi' + r.images[0] : '', thumbAlt: '',
+          };
+        });
+        return { items, more: page * per < (data.resultCount || 0) };
+      }
+    },
+    {
+      // SMK, the National Gallery of Denmark: public domain artworks. Starts switched off (not yet confirmed).
+      id: 'smk', name: 'National Gallery of Denmark (SMK)', kinds: ['images'], off: true,
+      async search(q, page){
+        const per = 20;
+        const data = await getJSON('https://api.smk.dk/api/v1/art/search/?lang=en&rows=' + per + '&offset=' + ((page - 1) * per)
+          + '&filters=' + encodeURIComponent('[public_domain:true],[has_image:true]') + '&keys=' + encodeURIComponent(q), 20000);
+        const items = (data.items || []).map(a => ({
+          kind: 'images', title: (a.titles || []).map(t => t.title)[0] || 'Untitled',
+          creator: clip((a.production || []).map(p => p.creator).filter(Boolean).join('; '), 120),
+          date: (a.production_date || []).map(p => p.period).filter(Boolean)[0] || '',
+          year: yearOf((a.production_date || []).map(p => p.period)[0]),
+          desc: [].concat(a.object_names || []).map(o => o.name).filter(Boolean).join(', '),
+          rights: 'Public domain (SMK open data)',
+          link: 'https://open.smk.dk/artwork/image/' + encodeURIComponent(a.object_number),
+          thumb: a.image_thumbnail || '', thumbAlt: '',
+        }));
+        return { items, more: page * per < (data.found || 0) };
+      }
+    },
+    {
+      // Gallica, the National Library of France: books, pictures, maps and recordings marked public domain.
+      // Starts switched off (not yet confirmed to work from a web page).
+      id: 'gallica', name: 'Gallica (France)', kinds: ['books','images','audio'], off: true,
+      async search(q, page){
+        const per = 20;
+        const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 20000);
+        let xml;
+        try {
+          const clean = q.replace(/"/g, ' ');
+          const r = await fetch('https://gallica.bnf.fr/SRU?operation=searchRetrieve&version=1.2&maximumRecords=' + per
+            + '&startRecord=' + ((page - 1) * per + 1) + '&query=' + encodeURIComponent('gallica all "' + clean + '"'), { signal: ctl.signal });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          xml = new DOMParser().parseFromString(await r.text(), 'application/xml');
+        } finally { clearTimeout(t); }
+        const DC = 'http://purl.org/dc/elements/1.1/';
+        const items = [];
+        for (const rec of xml.getElementsByTagNameNS('*', 'recordData')){
+          const all = n => [...rec.getElementsByTagNameNS(DC, n)].map(e => e.textContent.trim()).filter(Boolean);
+          const rights = all('rights').join(' ');
+          if (!/domaine public|public domain/i.test(rights)) continue;
+          const ark = all('identifier').find(i => /gallica\.bnf\.fr\/ark:/.test(i)) || '';
+          const types = all('type').join(' ').toLowerCase();
+          const kind = /sonore|sound|musique enregistr/.test(types) ? 'audio' : /image|carte|map|photo|estampe/.test(types) ? 'images' : 'books';
+          const date = all('date')[0] || '';
+          items.push({
+            kind, title: all('title')[0] || 'Sans titre', creator: clip(all('creator').join('; '), 120),
+            date, year: yearOf(date), desc: clip(all('description').join(' '), 300),
+            rights: 'Public domain (Gallica)', link: ark.replace(/^http:/, 'https:'),
+            thumb: ark && kind !== 'audio' ? ark.replace(/^http:/, 'https:') + '.thumbnail' : '', thumbAlt: '',
+          });
+        }
+        const total = Number(xml.getElementsByTagNameNS('*', 'numberOfRecords')[0]?.textContent || 0);
+        return { items, more: page * per < total };
+      }
+    },
+    {
+      // IMSLP (Petrucci Music Library): public domain sheet music, based in Canada.
+      // Starts switched off (not yet confirmed to work from a web page).
+      id: 'imslp', name: 'IMSLP sheet music', kinds: ['books'], off: true,
+      async search(q, page){
+        const per = 20;
+        const data = await getJSON('https://imslp.org/api.php?action=query&format=json&origin=*&list=search&srnamespace=0&srlimit=' + per
+          + '&sroffset=' + ((page - 1) * per) + '&srsearch=' + encodeURIComponent(q));
+        const items = (data.query?.search || []).map(h => {
+          const m = h.title.match(/^(.*)\s\(([^()]+)\)$/);
+          return {
+            kind: 'books', title: m ? m[1] : h.title, creator: m ? m[2] : '',
+            date: '', year: null, desc: 'Sheet music. ' + plain(h.snippet || ''),
+            rights: 'Public domain in Canada (IMSLP). Check before use in other countries.',
+            link: 'https://imslp.org/wiki/' + encodeURIComponent(h.title.replace(/ /g, '_')),
+            thumb: '', thumbAlt: '',
+          };
+        });
+        return { items, more: !!data.continue };
+      }
+    },
   ];
 
-  // Europeana's public demonstration key. A personal key (free from europeana.eu) can replace it.
-  const EUROPEANA_KEY = 'api2demo';
+  // Europeana's public demonstration key, unless the person has entered their own.
+  SOURCES.find(s => s.id === 'europeana').key = { optional: true, label: 'Europeana API key', signup: 'https://www.europeana.eu/en/account/api-keys' };
+  const EUROPEANA_KEY_DEFAULT = 'api2demo';
+
+  // Keys people have entered, kept only in this browser
+  function keyOf(id){ return (store.get('key-' + id) || '').trim(); }
 
   function wikisourceRights(tag){
     if (/^PD-old/i.test(tag)) return 'Public domain: the author died long ago (Wikisource licence ' + tag + ')';
@@ -819,13 +1238,46 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
   kindsBox.innerHTML = KINDS.map(k =>
     '<div class="check"><input type="checkbox" id="kind-' + k.id + '" value="' + k.id + '" checked>'
     + '<label for="kind-' + k.id + '">' + esc(k.label) + '</label></div>').join('');
+  // Archives: those needing a key stay unavailable until one is entered; untested ones start off.
+  // Each person's ticks are remembered in their own browser.
   const sourcesBox = document.getElementById('sources');
-  sourcesBox.innerHTML = SOURCES.map(s =>
-    '<div class="check"><input type="checkbox" id="src-' + s.id + '" value="' + s.id + '" checked>'
-    + '<label for="src-' + s.id + '">' + esc(s.name) + '</label></div>').join('');
+  const needsKey = s => s.key && !s.key.optional && !keyOf(s.id);
+  function buildSources(){
+    sourcesBox.innerHTML = SOURCES.map(s => {
+      const saved = store.get('src-' + s.id);
+      const blocked = needsKey(s);
+      const on = !blocked && (saved ? saved === 'on' : !s.off);
+      const note = blocked ? ' (needs a free key: see Archive keys)' : (s.off && !(s.offNote && keyOf(s.id))) ? (s.offNote || ' (not yet tested)') : '';
+      return '<div class="check"><input type="checkbox" id="src-' + s.id + '" value="' + s.id + '"' + (on ? ' checked' : '') + (blocked ? ' disabled' : '') + '>'
+        + '<label for="src-' + s.id + '">' + esc(s.name) + esc(note) + '</label></div>';
+    }).join('');
+  }
+  buildSources();
+  sourcesBox.addEventListener('change', e => {
+    const b = e.target.closest('input[type=checkbox]'); if (b) store.set('src-' + b.value, b.checked ? 'on' : 'off');
+  });
+
+  // Archive keys: one box per archive that uses a key
+  const keysBox = document.getElementById('keys');
+  const keyed = SOURCES.filter(s => s.key);
+  keysBox.innerHTML = keyed.map(s =>
+    '<div class="keyrow"><label for="key-' + s.id + '">' + esc(s.key.label) + (s.key.optional ? ' (optional)' : '') + '</label>'
+    + '<input type="text" id="key-' + s.id + '" autocomplete="off" spellcheck="false" aria-describedby="key-' + s.id + '-help" value="' + esc(keyOf(s.id)) + '">'
+    + '<p class="intro" id="key-' + s.id + '-help">For ' + esc(s.name) + '. <a href="' + esc(s.key.signup) + '">Get a free key<span class="visually-hidden"> for ' + esc(s.name) + '</span></a>.</p></div>').join('');
+  document.getElementById('save-keys').addEventListener('click', () => {
+    const had = Object.fromEntries(keyed.map(s => [s.id, !!keyOf(s.id)]));
+    const wasUsable = Object.fromEntries(keyed.map(s => [s.id, !needsKey(s)]));
+    for (const s of keyed) store.set('key-' + s.id, document.getElementById('key-' + s.id).value.trim());
+    // A newly added key switches its archive on
+    const nowOn = keyed.filter(s => !had[s.id] && keyOf(s.id));
+    for (const s of nowOn) store.set('src-' + s.id, 'on');
+    buildSources();
+    const nowOff = keyed.filter(s => wasUsable[s.id] && needsKey(s)).map(s => s.name);
+    say('Keys saved on this computer.' + (nowOn.length ? ' Switched on: ' + nowOn.map(s => s.name).join(', ') + '.' : '') + (nowOff.length ? ' Switched off (no key): ' + nowOff.join(', ') + '.' : ''));
+  });
 
   const chosenKinds = () => KINDS.map(k => k.id).filter(id => document.getElementById('kind-' + id).checked);
-  const chosenSources = () => SOURCES.filter(s => document.getElementById('src-' + s.id).checked);
+  const chosenSources = () => SOURCES.filter(s => { const b = document.getElementById('src-' + s.id); return b && b.checked && !b.disabled; });
 
   // ---------- State ----------
   let query = '', page = 1, all = [], moreBySource = {}, showKind = 'all', busy = false;
@@ -944,7 +1396,9 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
         report.push('<li>' + esc(s.name) + ': ' + items.length + (items.length === 1 ? ' result' : ' results') + '</li>');
       } else {
         moreBySource[s.id] = false;
-        report.push('<li class="fail">' + esc(s.name) + ': could not be reached right now</li>');
+        const why = String(res.reason?.message || '');
+        report.push('<li class="fail">' + esc(s.name) + ': ' + (/429/.test(why) ? 'too many searches for now. Try again later, or add your own key under Archive keys.'
+          : /40[13]/.test(why) && s.key ? 'the key was not accepted. Check it under Archive keys.' : 'could not be reached right now') + '</li>');
       }
     });
 
