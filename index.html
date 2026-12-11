@@ -727,7 +727,7 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
         const per = 20;
         const clean = q.replace(/[^\p{L}\p{N}\s'-]/gu, ' ').trim();
         const data = await getJSON('https://api.aucklandmuseum.com/search/collectionsonline/_search?size=' + per
-          + '&from=' + ((page - 1) * per) + '&q=' + encodeURIComponent('(' + clean + ') AND copyright:"No known copyright restrictions" AND _exists_:primaryRepresentation'));
+          + '&from=' + ((page - 1) * per) + '&q=' + encodeURIComponent('(' + clean + ') AND copyright:"No known copyright restrictions"'));
         const items = (data.hits?.hits || []).map(h => {
           const s = h._source || {};
           const fmt = [].concat(s.dc_format || [], s.department || []).join(' ').toLowerCase();
