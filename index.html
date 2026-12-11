@@ -584,19 +584,26 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
       // Europeana Sounds. Only items marked Public Domain Mark or CC0 are requested.
       id: 'europeana', name: 'Europeana', kinds: ['audio','books','images','video'],
       async search(q, page){
-        const per = 24;
-        const types = { audio: 'SOUND', books: 'TEXT', images: 'IMAGE', video: 'VIDEO' };
-        const want = chosenKinds().map(k => types[k]).filter(Boolean);
-        const url = 'https://api.europeana.eu/record/v2/search.json?profile=standard&wskey=' + EUROPEANA_KEY
-          + '&rows=' + per + '&start=' + ((page - 1) * per + 1)
+        const types = { audio: ['SOUND'], books: ['TEXT'], images: ['IMAGE', '3D'], video: ['VIDEO'] };
+        const kinds = chosenKinds();
+        // Recordings and films are asked for separately, so the many books and pictures don't bury them
+        const groups = [
+          { kinds: kinds.filter(k => k === 'audio' || k === 'video'), per: 12 },
+          { kinds: kinds.filter(k => k === 'books' || k === 'images'), per: 20 },
+        ].filter(g => g.kinds.length);
+        const ask = g => getJSON('https://api.europeana.eu/record/v2/search.json?profile=standard&wskey=' + EUROPEANA_KEY
+          + '&rows=' + g.per + '&start=' + ((page - 1) * g.per + 1)
           + '&qf=' + encodeURIComponent('RIGHTS:*publicdomain*')
-          + want.map(t => '&qf=TYPE:' + t).join('')
-          + (want.includes('IMAGE') ? '&qf=TYPE:3D' : '')
-          + '&query=' + encodeURIComponent(q);
-        const data = await getJSON(url);
-        if (data.success === false) throw new Error(data.error || 'Europeana error');
+          + g.kinds.flatMap(k => types[k]).map(t => '&qf=TYPE:' + t).join('')
+          + '&query=' + encodeURIComponent(q)).then(d => {
+            if (d.success === false) throw new Error(d.error || 'Europeana error');
+            return { d, g };
+          });
+        const answers = await Promise.allSettled(groups.map(ask));
+        const ok = answers.filter(a => a.status === 'fulfilled').map(a => a.value);
+        if (!ok.length) throw answers[0].reason;
         const kindOf = { SOUND: 'audio', VIDEO: 'video', TEXT: 'books', IMAGE: 'images', '3D': 'images' };
-        const items = (data.items || []).map(i => {
+        const conv = i => {
           const kind = kindOf[i.type] || 'images';
           const la = i.dcTitleLangAware || {};
           const title = first(la.en) || first(la.def) || first(i.title) || 'Untitled';
@@ -616,8 +623,10 @@ footer{border-top:.15rem solid var(--line);margin-top:3rem;padding:1.5rem 0 3rem
             thumb: (kind === 'images' || kind === 'books') ? (first(i.edmPreview) || '') : '', thumbAlt: '',
             play: (kind === 'audio' || kind === 'video') && media ? { url: media, kind } : null,
           };
-        });
-        return { items, more: page * per < Math.min(data.totalResults || 0, 1000) };
+        };
+        const items = interleave(ok.map(({ d }) => (d.items || []).map(conv)));
+        const more = ok.some(({ d, g }) => page * g.per < Math.min(d.totalResults || 0, 1000));
+        return { items, more };
       }
     },
   ];
