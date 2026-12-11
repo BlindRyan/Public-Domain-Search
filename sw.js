@@ -1,6 +1,6 @@
 // Lets the installed app open quickly and start even when offline.
 // It only stores the app's own files; searches always go live to the archives.
-const CACHE = 'pd-finder-v3';
+const CACHE = 'pd-finder-v4';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './favicon.png'];
 
 self.addEventListener('install', e => {
