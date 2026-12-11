@@ -1,11 +1,11 @@
 # Public Domain Finder
 
-Search free, public domain audio, books, images and video from several archives at once:
-the Internet Archive (including LibriVox and the Prelinger Archives), Project Gutenberg,
-Wikimedia Commons, Openverse, the Art Institute of Chicago, the Metropolitan Museum of Art,
-the NASA Image and Video Library, the Library of Congress, Wikisource, Europeana,
-Japan Search, the National Library of Norway, Wellcome Collection (UK), Auckland Museum
-(New Zealand), Museums Victoria (Australia) and the Cleveland Museum of Art.
+Search free, public domain audio, books, images and video from up to 31 archives around the
+world at once, including the Internet Archive, Project Gutenberg, Wikimedia Commons, Europeana,
+the Library of Congress, Japan Search, Trove, the Smithsonian and many museums. Some archives need
+a free key, which you enter in the app.
+
+**Full list of archives, and how to get keys:** [ARCHIVES.md](ARCHIVES.md)
 
 **Use it:** https://blindryan.github.io/Public-Domain-Search/
 
